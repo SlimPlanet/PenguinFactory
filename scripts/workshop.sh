@@ -80,8 +80,12 @@ case "$1" in
     ./scripts/install-llama-linux.sh "$docker_arch"
     docker_compose build api embedding llm tick
     stop_docker
-    # Register stopped function containers so SlimFaaS can wake them on demand.
-    docker_compose create --no-build
+    # SlimFaaS counts created containers as pending replicas. Seed exited containers
+    # so their configurations are discoverable without loading every worker and model.
+    export COMPOSE_IGNORE_ORPHANS=true
+    for function in knowledge embedding assistant penguin-po manager developer penguin-qa llm; do
+      docker_compose run --no-deps -T --entrypoint /bin/true "$function"
+    done
     docker_compose up -d --no-build api
     docker_compose up -d --no-build tick
     base="http://127.0.0.1:${PENGUIN_DOCKER_PORT:-8426}"

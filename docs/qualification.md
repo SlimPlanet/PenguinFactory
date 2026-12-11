@@ -20,8 +20,11 @@ to record direct evidence of text streaming, two concurrent structured requests,
 three tool-call trials, and the llama.cpp lifecycle. In addition to proxy client
 latencies, the JSON captures the model's token timing counters. Record cold and
 warm scenarios independently and repeat before making comparisons. The
-provisional host target is 32 GiB of RAM. This qualification does not treat the
-number of sleeping replicas as an energy measurement.
+provisional host target is 32 GiB of RAM and 40 GiB of free disk space for model
+downloads, local images, and the Kind cluster. The qualification ran on an
+Apple Silicon host with 48 GiB of RAM. A 20 GiB VM disk ran out of space while
+exporting images. The export and deployment worked after growing that disk to
+28 GiB. Measuring energy savings requires a separate always-on baseline.
 
 - [Qwen model and license](https://huggingface.co/Qwen/Qwen3-4B-GGUF)
 - [FastEmbed model](https://huggingface.co/Qdrant/paraphrase-multilingual-MiniLM-L12-v2-onnx-Q)
@@ -58,6 +61,46 @@ optional queue-metric profile is available through
 `kubectl apply -k deploy/kubernetes-autoscale`. The 2,432-fragment benchmark
 used the native queue-metric profile. Validate idle behavior independently
 when enabling metrics-based scaling in a different environment.
+
+## Replay against a deployed workshop
+
+Run the [native setup](../README.md#local-setup) or bring up Kind from the same
+prepared checkout. When both are running on the same host, forward Kind on
+port 8424 with `PENGUIN_FORWARD_PORT=8424 ./scripts/kubernetes.sh forward`.
+Point the commands at that port for the Kind replay.
+
+```sh
+gateway=http://127.0.0.1:8420
+uv run --locked ruff check src tests
+uv run --locked pyright
+uv run --locked pytest
+npm --prefix frontend ci
+npm --prefix frontend exec -- playwright install chromium
+./scripts/verify-transport.sh "$gateway" .local/evidence/transport
+PENGUIN_GATEWAY="$gateway" npm --prefix frontend run e2e -- --grep-invert @github
+uv run --locked python scripts/qualify.py --gateway "$gateway" \
+  --output .local/evidence/model.json
+```
+
+The Playwright cases exercise the workshop, upload and deduplication, RAG,
+the embedding lifecycle, and a model call through MCP and AG-UI. Native
+llama.cpp process measurements require `--native-resources`. Use the separate
+[GitHub campaign setup](github.md) for the `@github` cases.
+
+## Native model idle comparison
+
+The [idle comparison](evidence/native-idle-comparison.json) used the same
+llama.cpp command and the same prompt for a standalone server and for
+SlimFaaS. After at least 60 seconds of inactivity, five process samples
+showed about 5.9 GiB of resident memory on the standalone model and zero
+ready and requested replicas through SlimFaaS. The result measures model
+process RSS and CPU. Platform-wide consumption and power draw were outside
+the measurement.
+
+```sh
+uv run --locked python scripts/qualify-idle.py \
+  --output .local/evidence/idle.json
+```
 
 ## Previous calculator qualification
 

@@ -1,0 +1,18 @@
+{
+  "platform": "macOS-26.7.3-arm64-arm-64bit-Mach-O",
+  "model": "Qwen3-4B Q4_K_M",
+  "scope": "llama.cpp process RSS and CPU, excluding gateway, system page cache and power draw",
+  "baseline_idle_at_first_sample_seconds": 60.0,
+  "slimfaas_idle_at_first_sample_seconds": 62.2,
+  "samples": 5,
+  "always_on": {
+    "replicas": 1,
+    "median_rss_mib": 6053.16,
+    "max_cpu_percent": 0.1
+  },
+  "slimfaas": {
+    "requested": 0,
+    "ready": 0,
+    "model_rss_mib": 0
+  }
+}

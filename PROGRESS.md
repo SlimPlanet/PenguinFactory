@@ -8,14 +8,30 @@ This file records the tested scope as of 11 December 2026.
   [PenguinCalculator](https://github.com/SlimPlanet/PenguinCalculator) are public.
 - [The workshop](https://slimplanet.github.io/PenguinFactory/) is live on GitHub Pages.
   The six chapters allocate 180 minutes. A timed participant rehearsal is pending.
-- [Calculator CI on the starter](https://github.com/SlimPlanet/PenguinCalculator/actions/runs/48778821957)
-  passed. The starter repository has a health endpoint and a React shell.
+- [Calculator CI on the starter](https://github.com/SlimPlanet/PenguinCalculator/actions/runs/48786669366)
+  passed. The starter has a health endpoint, a React shell, and an empty
+  FastAPI router for agent-generated operations.
+- [Factory CI](https://github.com/SlimPlanet/PenguinFactory/actions/runs/48786134481)
+  passed its checks and deployment matrix on native Linux AMD64, native Linux
+  ARM64, and Kind on Linux AMD64. [The next run](https://github.com/SlimPlanet/PenguinFactory/actions/runs/48787989625)
+  covers the revision that adds the dedicated periodic worker image.
+- [Multi-architecture publication](https://github.com/SlimPlanet/PenguinFactory/actions/runs/48786376784)
+  succeeded for the app, embedding and inference images on Linux AMD64 and ARM64.
+  [The next image run](https://github.com/SlimPlanet/PenguinFactory/actions/runs/48788453413)
+  also builds the periodic worker image.
 
 ## Observed locally
 
 - Native SlimFaaS 0.89.2, PostgreSQL/pgvector, Python 3.14.10, FastEmbed
   and ONNX Runtime ran the document pipeline. Playwright verified
   upload, deduplication, source retrieval, and the embedding lifecycle.
+- A separate native smoke check uploaded and indexed a document, checked its
+  byte-for-byte copy in SlimFaaS Data Files, deleted it and dispatched the
+  cleanup. The document had zero remaining fragments and the temporary file
+  returned HTTP 404. A repeated document deletion also returned HTTP 404.
+- Eight concurrent uploads of identical bytes used a single document ID and
+  version. Five explicitly submitted SlimFaaS parse replays resulted in a
+  single indexed fragment.
 - The [reference ingestion run](docs/evidence/native-ingestion-summary.json)
   processed 1,804,000 bytes and 2,432 fragments in 37.7 seconds. SlimFaaS
   reported three ready embedding replicas at peak with the queue-metric profile.
@@ -26,6 +42,10 @@ This file records the tested scope as of 11 December 2026.
   streaming, two concurrent structured requests, three tool-call trials and
   the idle transition. The first run exposed thinking text in short answers.
   The verified replay explicitly disables thinking in the Qwen chat template.
+- The [idle comparison](docs/evidence/native-idle-comparison.json) uses the
+  same llama.cpp configuration for a standalone process and for SlimFaaS.
+  The standalone process retained roughly 5.9 GiB of resident memory after a
+  minute. SlimFaaS reported zero ready and requested model processes.
 - MCP discovery and the real search tool returned engineering provenance.
   Playwright observed the assistant calling that tool and streaming its
   answer. The PO's A2A skill produced a typed specification. The
@@ -57,9 +77,8 @@ This file records the tested scope as of 11 December 2026.
   scope. The proxy blocked the Status-field mutation with HTTP 403. The project
   must have its workshop Status options and Board view before the live campaign.
   No Calculator feature has been published via an agent-generated pull request.
-- [Factory CI](https://github.com/SlimPlanet/PenguinFactory/actions/runs/48783180922)
-  passed the lint, type, unit and build checks on that commit. Earlier deployed
-  jobs exposed unreliable idle transitions with the queue-metric profile.
+- Earlier CI deployments exposed unreliable idle transitions with the
+  queue-metric profile.
   The default deployments use the native wake/idle policy. Autoscaling remains
   an explicit overlay that was exercised in the native large-file run.
 - The native code runner qualifies arithmetic acceptance examples inside a
@@ -68,10 +87,9 @@ This file records the tested scope as of 11 December 2026.
 - The first local model image build ran out of disk. After extending the
   dedicated Lima disk, the packed ARM64 inference image was loaded and tested on Kind.
   The explicit metrics-based scale profile can retain a replica on some environments.
-- Multi-architecture publication is tracked by the [image workflow](https://github.com/SlimPlanet/PenguinFactory/actions/runs/48786376784).
-  The full isolated GitHub campaign, UI-only acceptance adapters and a
-  timed clean-environment rehearsal remain open.
+- The full isolated GitHub campaign, UI-only acceptance adapters, sustained
+  failure recovery and a timed clean-environment rehearsal remain open.
 
 No paid model provider was configured. The Apple Silicon reference
-workstation had 48 GiB RAM. Lower-memory boundaries and an always-on resource
-comparison require additional measurements.
+workstation had 48 GiB RAM. Lower-memory boundaries, platform-wide idle
+consumption and electricity use still require measurements.

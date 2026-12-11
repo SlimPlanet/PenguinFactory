@@ -9,8 +9,12 @@ test("the approved feature creates a real PR with successful CI @github", async 
   await page.goto("./#software-factory");
   await page.getByLabel("Title").fill(title);
   await page.getByLabel("Brief").fill(
-    "Give two signed decimal string operands, call Decimal addition and return an exact decimal string. " +
-    "For 0.1 and 0.2, expect 0.3. Constraints and acceptance checks must come from the engineering rules.",
+    "Implement decimal addition only using the existing FastAPI router in src/penguin_calculator/operations.py. " +
+    "POST /api/calculate accepts operation=add and two signed decimal strings named left and right. " +
+    "Return the exact value as a string under result, keeping the greater input scale. " +
+    "The acceptance cases are 0.1 plus 0.2 -> 0.3, 1.20 plus 2.3 -> 3.50, and -2.5 plus 0.5 -> -2.0. " +
+    "An invalid signed decimal such as abc plus 1 must give HTTP 422 with detail.code=invalid_decimal. " +
+    "Use the engineering rules as references. The product owner approved the scale and error rules.",
   );
   await page.getByRole("button", { name: "Create GitHub card" }).click();
   await expect(page.getByRole("status")).toContainText("Created", { timeout: 60_000 });

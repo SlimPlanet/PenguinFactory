@@ -1,10 +1,13 @@
 import hashlib
+import re
 from enum import StrEnum
 from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 Text = Annotated[str, Field(min_length=1, max_length=1200)]
+Operand = Annotated[str, Field(max_length=62, description="A signed decimal or invalid input example")]
+DECIMAL_OPERAND = re.compile(r"-?\d{1,40}(\.\d{1,20})?")
 
 
 class State(StrEnum):
@@ -39,15 +42,18 @@ TRANSITIONS: dict[State, frozenset[State]] = {
 class CalculatorExample(BaseModel):
     model_config = ConfigDict(extra="forbid")
     operation: Literal["add", "subtract", "multiply", "divide"]
-    left: Annotated[str, Field(pattern=r"^-?\d{1,40}(\.\d{1,20})?$")]
-    right: Annotated[str, Field(pattern=r"^-?\d{1,40}(\.\d{1,20})?$")]
+    left: Operand
+    right: Operand
     result: Annotated[str, Field(pattern=r"^-?\d{1,80}(\.\d{1,40})?$")] | None
-    error: Literal["division_by_zero"] | None
+    error: Literal["division_by_zero", "invalid_decimal"] | None
 
     @model_validator(mode="after")
     def check_expected_outcome(self) -> CalculatorExample:
         if (self.result is None) == (self.error is None):
             raise ValueError("An example must have exactly one expected outcome")
+        invalid_operand = any(DECIMAL_OPERAND.fullmatch(value) is None for value in (self.left, self.right))
+        if invalid_operand != (self.error == "invalid_decimal"):
+            raise ValueError("An invalid_decimal example must use at least one invalid operand")
         return self
 
 

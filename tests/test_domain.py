@@ -1,7 +1,14 @@
 import pytest
 from pydantic import ValidationError
 
-from penguin_factory.delivery.domain import TRANSITIONS, Check, Specification, State, verdict
+from penguin_factory.delivery.domain import (
+    TRANSITIONS,
+    CalculatorExample,
+    Check,
+    Specification,
+    State,
+    verdict,
+)
 from penguin_factory.knowledge.domain import chunks, digest_of, extract
 from penguin_factory.settings import KnowledgeSettings, load_settings
 
@@ -32,6 +39,17 @@ def test_dor_has_required_test_categories_and_no_unanswered_questions() -> None:
     assert not spec.model_copy(update={"references": [" "]}).ready()
     assert spec.fingerprint() in spec.issue_body("Request")
     assert Specification.model_validate_json(spec.model_dump_json()).fingerprint() == spec.fingerprint()
+
+
+def test_invalid_decimal_acceptance_example_distinguishes_valid_operands() -> None:
+    example = CalculatorExample(
+        operation="add", left="abc", right="1.20", result=None, error="invalid_decimal",
+    )
+    assert CalculatorExample.model_validate_json(example.model_dump_json()) == example
+    with pytest.raises(ValidationError, match="invalid_decimal"):
+        CalculatorExample(operation="add", left="1.00", right="1.20", result=None, error="invalid_decimal")
+    with pytest.raises(ValidationError, match="invalid_decimal"):
+        CalculatorExample(operation="add", left="abc", right="1.20", result="2.20", error=None)
 
 
 @pytest.mark.parametrize(("status", "conclusion", "expected"), [

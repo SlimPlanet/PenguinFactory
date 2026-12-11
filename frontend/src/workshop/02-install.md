@@ -1,6 +1,6 @@
 ## Goal
 
-Prepare the dependencies before the session and start a local workshop installation. Use the same image and protocol contracts when switching to Kubernetes. The provisional preparation target is 32 GiB of RAM and at least 20 GiB free disk.
+Prepare the dependencies before the session and start a local workshop installation. Use the same image and protocol contracts when switching to Kubernetes. The provisional preparation target is 32 GiB of RAM and at least 40 GiB of free disk space.
 
 ## Setup
 

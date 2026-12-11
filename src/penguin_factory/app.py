@@ -11,7 +11,7 @@ import httpx2
 import truststore
 from fasta2a.pydantic_ai import agent_to_a2a  # pyright: ignore[reportMissingTypeStubs]
 from fasta2a.schema import Skill  # pyright: ignore[reportMissingTypeStubs]
-from fastapi import FastAPI, File, HTTPException, Request, UploadFile
+from fastapi import BackgroundTasks, FastAPI, File, HTTPException, Request, UploadFile
 from fastapi.responses import Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from opentelemetry.instrumentation.fastapi import FastAPIInstrumentor
@@ -26,7 +26,13 @@ from .agents.a2a import A2ASpecifier, TaskStorage
 from .agents.models import Embedding, Library, assistant, product_owner, tool_server
 from .database import Database
 from .delivery.coordination import Coordination
-from .delivery.developer import ContainerVerifier, CopilotSDK, Developer
+from .delivery.developer import (
+    ContainerVerifier,
+    CopilotSDK,
+    Developer,
+    DevelopmentBusy,
+    UncertainPublication,
+)
 from .delivery.domain import State
 from .delivery.github import GitHub
 from .delivery.storage import ConcurrentUpdate, Ledger
@@ -346,10 +352,11 @@ def create_app(settings: AppSettings, path: str) -> FastAPI:
 
     elif settings.role == "manager":
         @app.post("/tick")
-        async def tick() -> dict[str, int]:
-            jobs = await outbox.dispatch(github.notify_activity)
+        async def tick(background: BackgroundTasks) -> dict[str, int]:
+            jobs = await outbox.dispatch()
             if not github.configured:
                 return {"dispatched": jobs}
+            background.add_task(outbox.dispatch, github.notify_activity)
             return {"dispatched": jobs, "specified": await coordination.specify(),
                     "queued": await coordination.dispatch()}
 
@@ -371,7 +378,10 @@ def create_app(settings: AppSettings, path: str) -> FastAPI:
                 ContainerVerifier(settings.delivery, engine_env),
                 settings.delivery, settings.github, path,
             )
-            await developer.work(job.item_id)
+            try:
+                await developer.work(job.item_id)
+            except (DevelopmentBusy, UncertainPublication) as error:
+                raise HTTPException(503, str(error), headers={"Retry-After": "15"}) from error
             return {"item_id": job.item_id}
 
     return app

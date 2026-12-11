@@ -17,7 +17,7 @@ class GitHubMCP:
         headers = {
             "Authorization": f"Bearer {self.token.get_secret_value()}",
             "Accept": "application/json, text/event-stream",
-            "X-MCP-Toolsets": "issues,pull_requests",
+            "X-MCP-Toolsets": "issues,pull_requests,repos",
         }
         hello = await self._post(headers, "initialize", {
             "protocolVersion": "2025-03-26", "capabilities": {},
@@ -33,6 +33,8 @@ class GitHubMCP:
                 try:
                     return json.loads(item["text"])
                 except ValueError:
+                    if name in {"create_branch", "push_files"}:
+                        return item["text"]
                     continue
         if "structuredContent" in reply:
             return reply["structuredContent"]

@@ -12,7 +12,8 @@ from tempfile import TemporaryDirectory
 from typing import Protocol
 
 import httpx
-from pydantic import TypeAdapter
+from psycopg.types.json import Jsonb
+from pydantic import BaseModel, TypeAdapter
 
 from ..settings import AppSettings, DeliverySettings, GitHubSettings
 from .domain import CalculatorExample, State
@@ -23,6 +24,10 @@ logger = logging.getLogger(__name__)
 
 
 class UncertainPublication(RuntimeError):
+    pass
+
+
+class DevelopmentBusy(RuntimeError):
     pass
 
 
@@ -107,6 +112,11 @@ class Verification:
     passed: bool
     summary: str
     diagnostic: str = ""
+
+
+class VerifiedSources(BaseModel):
+    base: str
+    files: dict[str, str]
 
 
 class Verifier(Protocol):
@@ -200,7 +210,7 @@ class Developer:
     async def work(self, item: str) -> None:
         async with self.ledger.lock(item) as locked:
             if not locked:
-                raise RuntimeError("This card is already being processed")
+                raise DevelopmentBusy("This card is already being processed")
             card = await self.ledger.get(item)
             if card is None or card.state not in {State.QUEUED, State.CODING}:
                 return
@@ -223,6 +233,8 @@ class Developer:
                 pull = await self.github.pull_for_branch(branch)
                 if pull is None:
                     pull = await self._implement(card, remote, branch)
+                elif not card.head_sha or pull.head["sha"] != card.head_sha:
+                    raise UncertainPublication("La PR déjà ouverte ne correspond pas au commit vérifié.")
             except UncertainPublication:
                 raise
             except (RuntimeError, ValueError, TimeoutError) as error:
@@ -242,9 +254,13 @@ class Developer:
         assert card.spec is not None
         async with self.ledger.db.connection() as conn:
             row = await (await conn.execute(
-                "SELECT publish_attempted, head_sha FROM cards WHERE item_id = %s", (card.item_id,)
+                "SELECT publish_attempted, head_sha, verified_sources FROM cards WHERE item_id = %s",
+                (card.item_id,),
             )).fetchone()
         assert row
+        if self.github.mcp is not None and row["verified_sources"] is not None:
+            sources = VerifiedSources.model_validate(row["verified_sources"])
+            return await self._publish_verified_sources(card, remote, branch, sources)
         if row["publish_attempted"]:
             raise UncertainPublication("Reconcile the pull request before retrying publication")
         with TemporaryDirectory(prefix="penguin-code-") as temporary:
@@ -269,6 +285,15 @@ class Developer:
             if not scaffold_route:
                 prompt = ('Return a complete module preserving the router and /api/calculate endpoint. '
                           "Keep the current operations. " + prompt)
+            else:
+                requirements = {"functional_need", "non_functional", "calculator_examples"}
+                prompt = (
+                    "Add only the approved behavior in calculate_value. Operands are finite Decimal values. "
+                    "left_scale and right_scale already count the fractional digits of the input strings, "
+                    "and a high-precision context is active. Return an exact fixed-point result string. "
+                    "For addition, use the larger of the two supplied scales. "
+                    + card.spec.model_dump_json(include=requirements)
+                )
             attempts = self.settings.repairs + 1
             feedback = ""
             last_summary = "Aucun candidat vérifié."
@@ -300,6 +325,16 @@ class Developer:
                 raise CodeGenerationError(
                     f"La publication s’arrête après {attempts} tentatives. {last_summary}",
                 )
+            if self.github.mcp is not None:
+                paths = await self._git(checkout, "diff", "--cached", "--name-only", "-z")
+                files = {path: (checkout / path).read_text() for path in paths.rstrip("\0").split("\0")}
+                base = await self._git(checkout, "rev-parse", "HEAD")
+                sources = VerifiedSources(base=base, files=files)
+                async with self.ledger.db.connection() as conn:
+                    await conn.execute("UPDATE cards SET verified_sources = %s WHERE item_id = %s",
+                                       (Jsonb(sources.model_dump()), card.item_id))
+                await self.ledger.report(card, "Candidat vérifié conservé avant l’envoi par MCP.")
+                return await self._publish_verified_sources(card, remote, branch, sources)
             await self._git(checkout, "-c", "user.name=Penguin Factory",
                             "-c", "user.email=penguin-factory@users.noreply.github.com",
                             "commit", "-m", f"Implement calculator issue #{card.issue_number}")
@@ -314,6 +349,27 @@ class Developer:
                 return await self.github.open_pull(remote.content.title, branch, card.issue_number)
             except (httpx.HTTPError, RuntimeError) as error:
                 raise UncertainPublication("Reconcile the pull request before retrying") from error
+
+    async def _publish_verified_sources(
+        self, card: Card, remote: ProjectCard, branch: str, sources: VerifiedSources,
+    ) -> Pull:
+        try:
+            head = await self.github.publish_sources(
+                branch, sources.base, sources.files, f"Implement calculator issue #{card.issue_number}",
+            )
+            async with self.ledger.db.connection() as conn:
+                await conn.execute(
+                    "UPDATE cards SET head_sha = %s, publish_attempted = true WHERE item_id = %s",
+                    (head, card.item_id),
+                )
+            pull = await self.github.open_pull(remote.content.title, branch, card.issue_number)
+            if pull.head["sha"] != head:
+                raise RuntimeError("The pull request head differs from the verified commit")
+            return pull
+        except (httpx.HTTPError, RuntimeError, TimeoutError) as error:
+            raise UncertainPublication(
+                f"Publication MCP à reprendre pour l’issue #{card.issue_number}",
+            ) from error
 
     async def _format_module(self, checkout: Path, target: str) -> None:
         module = checkout / target

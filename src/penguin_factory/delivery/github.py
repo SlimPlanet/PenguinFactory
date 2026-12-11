@@ -1,3 +1,4 @@
+import hashlib
 from collections.abc import Callable
 from typing import Any
 from urllib.parse import urlsplit
@@ -88,13 +89,47 @@ class GitHub:
         return f"penguin/{self.settings.campaign}/issue-{issue_number}"
 
     async def branch_exists(self, branch: str) -> bool:
+        return await self.branch_head(branch) is not None
+
+    async def branch_head(self, branch: str) -> str | None:
         try:
-            await self.request("GET", f"{self.repo}/git/ref/heads/{branch}")
+            data = await self.request("GET", f"{self.repo}/git/ref/heads/{branch}")
         except httpx.HTTPStatusError as error:
             if error.response.status_code != 404:
                 raise
-            return False
-        return True
+            return None
+        return str(data["object"]["sha"])
+
+    async def publish_sources(self, branch: str, base: str, files: dict[str, str], message: str) -> str:
+        if self.mcp is None or not files:
+            raise RuntimeError("GitHub MCP and verified files are required")
+        head = await self.branch_head(branch)
+        if head is None:
+            if await self.branch_head(self.settings.default_branch) != base:
+                raise RuntimeError("The repository base moved after code verification")
+            await self.mcp.call("create_branch", {
+                **self._repository_arguments(), "branch": branch, "from_branch": self.settings.default_branch,
+            })
+            head = await self.branch_head(branch)
+        if head == base:
+            await self.mcp.call("push_files", {
+                **self._repository_arguments(), "branch": branch, "message": message,
+                "files": [{"path": path, "content": content} for path, content in files.items()],
+            })
+            head = await self.branch_head(branch)
+        if head is None or head == base:
+            raise RuntimeError("GitHub did not return the feature commit")
+        commit = await self.request("GET", f"{self.repo}/commits/{head}")
+        parents = [parent["sha"] for parent in commit["parents"]]
+        actual = {file["filename"]: file["sha"] for file in commit["files"] if file["status"] != "removed"}
+        expected: dict[str, str] = {}
+        for path, content in files.items():
+            encoded = content.encode()
+            expected[path] = hashlib.sha1(f"blob {len(encoded)}\0".encode() + encoded,
+                                         usedforsecurity=False).hexdigest()
+        if parents != [base] or len(commit["files"]) != len(expected) or actual != expected:
+            raise RuntimeError("The remote commit does not match the verified sources")
+        return head
 
     async def request(self, method: str, path: str, **kwargs: Any) -> Any:
         if self.settings.token is None:

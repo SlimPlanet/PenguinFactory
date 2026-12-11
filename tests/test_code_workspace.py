@@ -2,7 +2,7 @@ from pathlib import Path
 
 import pytest
 
-from penguin_factory.agents.copilot_worker import FileContent, FileName, Workspace
+from penguin_factory.agents.copilot_worker import FileContent, FileName, Workspace, route_body
 
 
 def test_code_agent_can_edit_only_checkout_sources(tmp_path: Path) -> None:
@@ -28,3 +28,7 @@ def test_code_tools_use_an_explicit_budget(tmp_path: Path) -> None:
     assert workspace.files() == []
     with pytest.raises(RuntimeError, match="budget"):
         workspace.files()
+
+
+def test_route_body_can_recover_a_repeated_signature_from_the_model() -> None:
+    assert route_body('```python\ndef calculate_value():\n    return "sample"\n```') == "    return 'sample'"

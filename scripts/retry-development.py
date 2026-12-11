@@ -25,8 +25,8 @@ async def retry(issue_number: int) -> None:
             raise SystemExit("Configure the project's GitHub credential before retrying")
         field, board = await github.board()
         remote = next((item for item in board if item.content.number == issue_number), None)
-        if remote is None or remote.status != State.FAILED:
-            raise SystemExit("The issue must be in Failed on the configured project")
+        if remote is None or remote.status not in {State.FAILED, State.CODING}:
+            raise SystemExit("The issue must be Failed or interrupted in Coding on the configured project")
         await db.pool.open(wait=True)
         try:
             async with ledger.lock(remote.id) as held:
@@ -41,7 +41,7 @@ async def retry(issue_number: int) -> None:
                 branch = github.feature_branch(issue_number)
                 if await github.branch_exists(branch) or await github.pull_for_branch(branch):
                     raise SystemExit("Reconcile the existing branch or pull request before retrying")
-                if card.state == State.FAILED:
+                if card.state in {State.FAILED, State.CODING}:
                     card = await ledger.retry_development(card)
                 if card.state != State.READY or card.reviewed_hash != fingerprint:
                     raise SystemExit("The card has no valid pending development retry")

@@ -95,8 +95,9 @@ class Ledger:
             return updated
 
     async def retry_development(self, card: Card) -> Card:
-        if card.state != State.FAILED or card.spec is None or card.reviewed_hash != card.spec.fingerprint():
-            raise ValueError("Only failed development with an intact approval can be retried")
+        retryable = card.state in {State.FAILED, State.CODING}
+        if not retryable or card.spec is None or card.reviewed_hash != card.spec.fingerprint():
+            raise ValueError("Only failed or interrupted development with an intact approval can be retried")
         async with self.db.connection() as conn:
             cursor = await conn.execute(
                 """UPDATE cards SET state = %s, detail = %s, changed_at = now()
@@ -104,7 +105,7 @@ class Ledger:
                      AND NOT publish_attempted AND head_sha IS NULL AND pull_number IS NULL
                    RETURNING *""",
                 (State.READY, "Retry approved development before any publication", card.item_id,
-                 State.FAILED, card.reviewed_hash),
+                 card.state, card.reviewed_hash),
             )
             row = await cursor.fetchone()
             if row is None:

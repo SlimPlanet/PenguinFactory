@@ -1,3 +1,4 @@
+import hashlib
 import json
 
 import httpx
@@ -131,6 +132,29 @@ async def test_mcp_specification_uses_only_posts_and_reconciles_the_comment() ->
         await github.notify_activity(event)
         assert len(comments) == 2
         assert comments[1]["body"].startswith("**Ready → Queued**\n\n" + message)
+
+
+async def test_mcp_publication_recognises_only_the_verified_commit() -> None:
+    settings = load_settings().github.model_copy(update={"token": SecretStr("test"), "mcp_enabled": True})
+    base = "a" * 40
+    head = "b" * 40
+    source = "result = 1\n"
+    path = "src/operation.py"
+    digest = hashlib.sha1(f"blob {len(source)}\0{source}".encode(), usedforsecurity=False).hexdigest()
+    commit = {"parents": [{"sha": base}], "files": [{"filename": path, "sha": digest, "status": "modified"}]}
+
+    def handle(request: httpx.Request) -> httpx.Response:
+        assert request.method == "GET"
+        if request.url.path.endswith("/git/ref/heads/feature"):
+            return httpx.Response(200, json={"object": {"sha": head}})
+        assert request.url.path.endswith(f"/commits/{head}")
+        return httpx.Response(200, json=commit)
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handle)) as client:
+        github = GitHub(client, settings)
+        assert await github.publish_sources("feature", base, {path: source}, "Commit") == head
+        with pytest.raises(RuntimeError, match="does not match"):
+            await github.publish_sources("feature", base, {path: "unexpected\n"}, "Commit")
 
 
 @pytest.mark.parametrize(("status", "conclusion", "expected"), [

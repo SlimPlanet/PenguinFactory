@@ -34,10 +34,11 @@ If the API rejects editing the issue with HTTP 403 or 405, the Factory publishes
 the specification as an issue comment. Both the issue-body and comment paths
 require the exact stored specification before a human can move the card to Ready.
 
-Set `PENGUIN__GITHUB__MCP_ENABLED=true` to send issue creation, specification
-comments and pull request creation to GitHub's official MCP server. The Factory
-calls those tools directly with HTTP POST using the configured GitHub credential.
-GitHub Projects continues to use GraphQL over POST, and Git publishes branches.
+Set `PENGUIN__GITHUB__MCP_ENABLED=true` to publish issues, comments, feature
+branches and pull requests through GitHub's official MCP server. The Factory calls
+those tools directly with HTTP POST using the configured credential. It retains
+verified source files until publication and checks the contents and parent of the
+remote commit against the verified checkout. Projects uses GraphQL over POST.
 The code-generation SDK runs under its own configuration.
 
 The Factory records each workflow transition and the agents' progress in the
@@ -50,6 +51,10 @@ applies safe Ruff formatting, then checks lint and the approved HTTP examples in
 the isolated container. Local Pyright must also pass before publication. A repair
 attempt receives the verifier's diagnostics. To use a separate coding model, set
 `PENGUIN__MODELS__CODE_LLM_URL` and `PENGUIN__MODELS__CODE_LLM_NAME`.
+For the empty calculator starter, the worker supplies the typed HTTP adapter and
+the SDK generates the arithmetic function. Existing arithmetic modules are edited
+as complete modules. The native developer's idle window matches its maximum job
+delivery timeout so the process can finish repairs during a single job.
 
 After diagnosing a failed coding attempt, use the same campaign settings and
 run `PYTHONPATH=src uv run --locked python scripts/retry-development.py ISSUE_NUMBER`.

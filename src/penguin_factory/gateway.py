@@ -98,7 +98,8 @@ class Outbox:
         self.gateway = gateway
         self.settings = settings
 
-    async def dispatch(self, notify: Callable[[dict[str, Any]], Awaitable[None]]) -> int:
+    async def dispatch(self, notify: Callable[[dict[str, Any]], Awaitable[None]] | None = None) -> int:
+        only_comments = notify is not None
         async with self.db.connection() as conn:
             records = await conn.execute(
                 """UPDATE outbox SET attempts = attempts + 1, lease_id = %s,
@@ -106,9 +107,10 @@ class Outbox:
                    WHERE key IN (
                      SELECT key FROM outbox WHERE sent_at IS NULL
                        AND next_at <= now() AND attempts < %s
+                       AND (worker = 'github-activity') = %s
                      ORDER BY next_at, key FOR UPDATE SKIP LOCKED LIMIT %s
                    ) RETURNING *""",
-                (uuid4(), self.settings.lease_seconds, self.settings.max_attempts,
+                (uuid4(), self.settings.lease_seconds, self.settings.max_attempts, only_comments,
                  self.settings.queue_batch),
             )
             pending = [Delivery.model_validate(row) for row in await records.fetchall()]
@@ -119,7 +121,7 @@ class Outbox:
                 with from_traceparent(record.traceparent):
                     if record.worker == "penguin-activity":
                         await self.gateway.publish(record.worker, record.route, record.body)
-                    elif record.worker == "github-activity":
+                    elif notify is not None:
                         await notify(record.body)
                     elif record.worker == "data-files":
                         await self.gateway.remove_file(UUID(record.body["id"]))

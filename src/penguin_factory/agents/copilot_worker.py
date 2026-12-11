@@ -1,5 +1,6 @@
 """A separate Copilot SDK process whose only tools operate on the temporary checkout."""
 
+import ast
 import asyncio
 import sys
 from pathlib import Path
@@ -36,6 +37,20 @@ class CalculateRequest(BaseModel):
 
 @router.post("/api/calculate")
 def calculate(request: CalculateRequest) -> dict[str, str]:
+    pattern = r"-?[0-9]{1,40}(\\.[0-9]{1,20})?"
+    if not all(re.fullmatch(pattern, item) for item in (request.left, request.right)):
+        raise HTTPException(422, detail={"code": "invalid_decimal"})
+    left_scale = len(request.left.partition(".")[2])
+    right_scale = len(request.right.partition(".")[2])
+    with localcontext() as context:
+        context.prec = 128
+        result = calculate_value(
+            request.operation, Decimal(request.left), Decimal(request.right), left_scale, right_scale,
+        )
+    return {"result": result}
+
+
+def calculate_value(operation: str, left: Decimal, right: Decimal, left_scale: int, right_scale: int) -> str:
 '''
 
 
@@ -48,6 +63,16 @@ class CodeRun(BaseModel):
 
 class ModuleSource(BaseModel):
     source: Annotated[str, Field(min_length=1, max_length=25_000)]
+
+
+def route_body(source: str) -> str:
+    body = dedent(source).strip()
+    if body.startswith("```") and body.endswith("```"):
+        body = body.partition("\n")[2].rpartition("\n")[0]
+    tree = ast.parse(body)
+    if len(tree.body) == 1 and isinstance(tree.body[0], (ast.FunctionDef, ast.AsyncFunctionDef)):
+        body = ast.unparse(ast.Module(body=tree.body[0].body, type_ignores=[]))
+    return indent(body, "    ")
 
 
 class FileName(BaseModel):
@@ -170,8 +195,9 @@ async def implement(run: CodeRun) -> None:
     )
     if run.scaffold_route:
         developer_instructions = (
-            "Implement the body of the provided Python function. Put the complete body in the source field. "
-            "Return only its statements. Use the imports in the target module."
+            "Implement only the body of calculate_value. Put its complete body in the source field. "
+            "Use the Decimal operands and scale arguments already validated by the route. "
+            "Return a string. Do not repeat the function signature or validate the HTTP payload."
         )
     with TemporaryDirectory(prefix="penguin-copilot-state-") as state_directory:
         async with CopilotClient(
@@ -211,7 +237,7 @@ async def implement(run: CodeRun) -> None:
                 if response is None or not isinstance(response.data, AssistantMessageData):
                     raise RuntimeError("The SDK did not return a module")
                 source = ModuleSource.model_validate_json(response.data.content)
-                content = (ARITHMETIC_ROUTE + indent(dedent(source.source).strip("\n"), "    ")
+                content = (ARITHMETIC_ROUTE + route_body(source.source)
                            if run.scaffold_route else source.source.strip())
                 workspace.write(FileContent(path=run.target_module, content=content + "\n"))
 

@@ -153,7 +153,7 @@ functions:
       SlimFaas/DefaultVisibility: "Public"
       SlimFaas/MinActiveReplicas: "1"
       SlimFaas/MinIdleReplicas: "0"
-      SlimFaas/TimeoutSecondBeforeSetReplicasMin: "15"
+      SlimFaas/TimeoutSecondBeforeSetReplicasMin: "900"
       SlimFaas/NumberParallelRequest: "1"
       SlimFaas/NumberParallelRequestPerPod: "1"
       SlimFaas/Configuration: >-

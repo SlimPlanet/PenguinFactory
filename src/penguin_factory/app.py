@@ -1,4 +1,5 @@
 import os
+import ssl
 from collections.abc import AsyncGenerator, AsyncIterator
 from contextlib import AsyncExitStack, asynccontextmanager
 from pathlib import Path
@@ -7,6 +8,7 @@ from uuid import UUID
 
 import httpx
 import httpx2
+import truststore
 from fasta2a.pydantic_ai import agent_to_a2a  # pyright: ignore[reportMissingTypeStubs]
 from fasta2a.schema import Skill  # pyright: ignore[reportMissingTypeStubs]
 from fastapi import FastAPI, File, HTTPException, Request, UploadFile
@@ -23,7 +25,7 @@ from .agents.a2a import A2ASpecifier, TaskStorage
 from .agents.models import Embedding, Library, assistant, product_owner, tool_server
 from .database import Database
 from .delivery.coordination import Coordination
-from .delivery.developer import ContainerVerifier, Copilot, Developer
+from .delivery.developer import ContainerVerifier, CopilotSDK, Developer
 from .delivery.domain import State
 from .delivery.github import GitHub
 from .delivery.storage import ConcurrentUpdate, Ledger
@@ -58,7 +60,8 @@ class Work(BaseModel):
 def create_app(settings: AppSettings, path: str) -> FastAPI:
     database = Database(settings.database)
     tracer = telemetry.provider(settings)
-    client = httpx.AsyncClient(timeout=settings.gateway.timeout)
+    trust = truststore.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+    client = httpx.AsyncClient(timeout=settings.gateway.timeout, verify=trust)
     model_client = httpx2.AsyncClient(timeout=settings.gateway.timeout)
     delegation_client = httpx.AsyncClient(timeout=settings.gateway.timeout)
     telemetry.instrument(client, tracer)
@@ -335,12 +338,14 @@ def create_app(settings: AppSettings, path: str) -> FastAPI:
     elif settings.role == "developer":
         @app.post("/work")
         async def develop(job: Work) -> dict[str, str]:
-            token = settings.delivery.copilot_token
-            if not settings.delivery.developer_enabled or token is None:
-                raise HTTPException(503, "Enable the isolated development worker with a Copilot credential")
+            if not settings.delivery.developer_enabled:
+                raise HTTPException(503, "Enable the development worker after preparing the SDK and verifier")
+            engine_env = {"PATH": path}
+            if settings.delivery.container_host:
+                engine_env["DOCKER_HOST"] = settings.delivery.container_host
             developer = Developer(
-                github, ledger, Copilot(token, settings.delivery, path),
-                ContainerVerifier(settings.delivery, {"PATH": path}),
+                github, ledger, CopilotSDK(settings, path),
+                ContainerVerifier(settings.delivery, engine_env),
                 settings.delivery, settings.github, path,
             )
             await developer.work(job.item_id)

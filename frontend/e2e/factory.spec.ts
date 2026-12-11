@@ -86,6 +86,6 @@ test("AG-UI streams a grounded document answer @llm", async ({ page }, info) => 
   await page.getByRole("button", { name: "Send", exact: true }).click();
   await expect(page.getByText("search_documents", { exact: true }).first()).toBeVisible({ timeout: 180_000 });
   await expect(page.locator(".chat__answer").first()).toContainText(/division|zero/i, { timeout: 180_000 });
-  await expect(page.getByRole("button", { name: "Send", exact: true })).toBeEnabled();
+  await expect(page.getByRole("button", { name: "Send", exact: true })).toBeEnabled({ timeout: 120_000 });
   await page.screenshot({ path: info.outputPath("chat.png"), fullPage: true });
 });

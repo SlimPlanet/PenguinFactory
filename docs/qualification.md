@@ -26,3 +26,12 @@ number of sleeping replicas as an energy measurement.
 - [Qwen model and license](https://huggingface.co/Qwen/Qwen3-4B-GGUF)
 - [FastEmbed model](https://huggingface.co/Qdrant/paraphrase-multilingual-MiniLM-L12-v2-onnx-Q)
 - [SlimFaaS release](https://github.com/SlimPlanet/SlimFaas/releases/tag/0.89.2)
+
+## Local coding runtime
+
+The Factory pins Microsoft Copilot SDK 2.0.11. Its in-process runtime is shipped
+by the upstream project as release artifacts version 1.0.124.
+`scripts/install-copilot-runtime.sh` verifies the upstream checksum and prepares
+the assets before any code task starts. The Factory SDK session uses the shared
+Qwen endpoint and the SDK's allow-all permission mode for the workspace tools.
+The SDK process receives no GitHub credentials.

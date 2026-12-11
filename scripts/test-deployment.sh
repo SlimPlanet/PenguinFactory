@@ -37,5 +37,6 @@ for _ in $(seq 1 45); do
   sleep 2
 done
 curl -fsS "$gateway/function/api/api/documents" | jq -e 'any(.[]; .indexed > 0)'
+./scripts/verify-transport.sh "$gateway" .local/evidence/transport
 npm --prefix frontend run e2e -- --grep-invert @github
 uv run --locked python scripts/qualify.py --gateway "$gateway" --output .local/evidence/model.json

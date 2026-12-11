@@ -1,6 +1,6 @@
 ## Goal
 
-Turn a scoped calculator requirement into a reviewed specification, publish code on a dedicated branch through Copilot, and check the exact PR commit.
+Turn a scoped calculator requirement into a reviewed specification, publish code on a dedicated branch through the Copilot SDK, and check the exact PR commit.
 
 ```mermaid
 stateDiagram-v2
@@ -20,7 +20,7 @@ stateDiagram-v2
 
 Initialize a project for your fork with `scripts/init-project.py`, then configure its node ID and credentials as described in `docs/github.md`. Open **Software Factory** and add two independent requests such as Decimal addition and Decimal multiplication. See `workshop/fixtures/calculator-cards.md` for the campaign sequence and dependent cards.
 
-The manager delegates specifications through A2A. Edit the brief when clarification is necessary and move it to Backlog. Read each proposed specification and approve it explicitly. A Ready card can be queued once. The code workflow requires a configured Copilot worker and an independent verifier.
+The manager delegates specifications through A2A. Edit the brief when clarification is necessary and move it to Backlog. Read each proposed specification and approve it explicitly. A Ready card can be queued once. The code workflow requires a configured local Copilot SDK worker and an independent verifier.
 
 ```sh
 curl -fsS -X POST http://127.0.0.1:8420/function/manager/tick
@@ -32,4 +32,4 @@ Open the PR, inspect the selected CI checks, and confirm the tested head SHA mat
 
 ## Files and checkpoint
 
-Read `delivery/domain.py`, `delivery/coordination.py`, and `delivery/developer.py`. If GitHub Projects or Copilot is unavailable, continue with the local protocol exercises. Review `PROGRESS.md` for verified runs and published evidence before presenting any live scenario.
+Read `delivery/domain.py`, `delivery/coordination.py`, and `delivery/developer.py`. If GitHub Projects or the local model is unavailable, continue with the local protocol exercises. Review `PROGRESS.md` for verified runs and published evidence before presenting any live scenario.

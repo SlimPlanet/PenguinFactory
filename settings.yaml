@@ -37,8 +37,8 @@ delivery:
   max_attempts: 5
   item_budget: 12
   developer_enabled: false
-  code_image: penguin-copilot:local
-  code_network: penguin-copilot-egress
+  copilot_runtime: .local/copilot-runtime/copilot-runtime
+  code_tool_budget: 16
   container_command: docker
   copilot_timeout: 360
   repairs: 1

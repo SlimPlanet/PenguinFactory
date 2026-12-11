@@ -26,3 +26,10 @@ Observe the number of llama.cpp replicas before, during, and after the benchmark
 ## Files and checkpoint
 
 See `deploy/observability/collector.yaml`, `deploy/observability/prometheus.yml`, and `docs/qualification.md`. Replay an earlier capture when a live step is slow and state the date and source of that run. Use Ctrl+C to stop the native supervisor. Use `scripts/native.sh stop-db` and `scripts/kubernetes.sh down` for the workshop resources created by those scripts. Preserve evidence and merged branches.
+
+## Previous native verification
+
+Playwright captured the live embedding worker after requesting a 384-dimensional
+vector on 11 December 2026.
+
+![SlimFaaS reports the embedding worker running](../evidence/native-infrastructure.png)

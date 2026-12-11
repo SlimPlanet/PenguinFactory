@@ -1,5 +1,5 @@
 exporters:
-  otlp_http/mlflow:
+  otlphttp/mlflow:
     endpoint: http://mlflow:5000
     headers:
       x-mlflow-experiment-id: "0"
@@ -7,4 +7,4 @@ exporters:
 service:
   pipelines:
     traces:
-      exporters: [otlp_http/jaeger, otlp_http/mlflow]
+      exporters: [otlphttp/jaeger, otlphttp/mlflow]

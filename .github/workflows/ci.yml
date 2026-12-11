@@ -21,7 +21,7 @@ jobs:
           node-version: "22.20.0"
           cache: npm
           cache-dependency-path: frontend/package-lock.json
-      - run: uv sync --locked --group embeddings
+      - run: uv sync --locked --group embeddings --group code
       - run: uv run --locked ruff check src tests
       - run: uv run --locked pyright
       - run: uv run --locked pytest -m 'not integration' --junitxml=unit.xml
@@ -61,7 +61,7 @@ jobs:
         with:
           path: models
           key: offline-models-${{ hashFiles('scripts/prepare-models.py') }}
-      - run: uv sync --locked --group embeddings
+      - run: uv sync --locked --group embeddings --group code
       - run: uv run --locked python scripts/prepare-models.py
       - run: npm --prefix frontend ci
       - run: npm --prefix frontend run build

@@ -17,7 +17,7 @@ processors:
       - {key: deployment.environment.name, value: penguin-workshop, action: upsert}
   batch: {timeout: 2s, send_batch_size: 128}
 exporters:
-  otlp_http/jaeger:
+  otlphttp/jaeger:
     endpoint: http://jaeger:4318
     retry_on_failure: {enabled: true, max_elapsed_time: 30s}
   prometheus:
@@ -27,7 +27,7 @@ service:
     traces:
       receivers: [otlp]
       processors: [memory_limiter, attributes/privacy, resource/workshop, batch]
-      exporters: [otlp_http/jaeger]
+      exporters: [otlphttp/jaeger]
     metrics:
       receivers: [otlp]
       processors: [memory_limiter, resource/workshop, batch]

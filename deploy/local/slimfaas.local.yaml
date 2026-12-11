@@ -75,7 +75,7 @@ functions:
       SlimFaas/Configuration: >-
         {"DefaultAsync":{"HttpTimeout":90,"TimeoutRetries":[2,5,15],"HttpStatusRetries":[500,502,503,504],"DeadLetterQueue":{"Enabled":true,"MaxLength":100,"MaxAgeSeconds":86400}}}
       SlimFaas/Scale: >-
-        {"ReplicaMax":3,"Triggers":[{"MetricType":"Value","MetricName":"embedding_queue","Query":"max(slimfaas_function_queue_ready_items{function=\"embedding\"})","Threshold":4}]}
+        {"ReplicaMax":3,"Triggers":[{"MetricType":"Value","MetricName":"embedding_queue","Query":"max(slimfaas_function_queue_ready_items{function=\"embedding\"}) or vector(0)","Threshold":4}],"Behavior":{"ScaleDown":{"StabilizationWindowSeconds":0}}}
     health:
       path: /health
       periodSeconds: 1

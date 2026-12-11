@@ -1,15 +1,16 @@
 import asyncio
+import json
 import os
-import shutil
 import signal
+import sys
 from dataclasses import dataclass
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Protocol
 
-from pydantic import SecretStr, TypeAdapter
+from pydantic import TypeAdapter
 
-from ..settings import DeliverySettings, GitHubSettings
+from ..settings import AppSettings, DeliverySettings, GitHubSettings
 from .domain import CalculatorExample, State
 from .github import GitHub, ProjectCard, Pull
 from .storage import Card, Ledger
@@ -51,54 +52,35 @@ class CodeAgent(Protocol):
     async def implement(self, checkout: Path, prompt: str) -> None: ...
 
 
-class Copilot:
-    def __init__(self, token: SecretStr, settings: DeliverySettings, path: str):
-        self.token = token
+class CopilotSDK:
+    def __init__(self, settings: AppSettings, path: str):
         self.settings = settings
         self.path = path
 
     async def implement(self, checkout: Path, prompt: str) -> None:
-        with TemporaryDirectory(prefix="penguin-copilot-") as work:
-            isolated = Path(work).resolve() / "workspace"
-            shutil.copytree(
-                checkout, isolated, ignore=shutil.ignore_patterns(".git"), symlinks=True,
+        source_root = Path(__file__).resolve().parents[2]
+        model = self.settings.models
+        with TemporaryDirectory(prefix="penguin-copilot-home-") as home:
+            environment = {
+                "PATH": self.path,
+                "HOME": home,
+                "PYTHONPATH": str(source_root),
+                "PENGUIN__MODELS__LLM_URL": model.llm_url,
+                "PENGUIN__MODELS__LLM_NAME": model.llm_name,
+                "PENGUIN__MODELS__LLM_KEY": model.llm_key.get_secret_value(),
+                "PENGUIN__DELIVERY__CODE_TOOL_BUDGET": str(self.settings.delivery.code_tool_budget),
+                "PENGUIN__DELIVERY__COPILOT_TIMEOUT": str(self.settings.delivery.copilot_timeout),
+                "COPILOT_CLI_PATH": str(
+                    self.settings.delivery.copilot_runtime.expanduser().resolve(strict=True)
+                ),
+            }
+            result = await run(
+                sys.executable, "-m", "penguin_factory.agents.copilot_worker",
+                directory=checkout, timeout=self.settings.delivery.copilot_timeout + 5, env=environment,
+                stdin=json.dumps({"workspace": str(checkout), "prompt": prompt}).encode(),
             )
-            name = f"penguin-copilot-{Path(work).name}"
-            env = {"PATH": self.path, "COPILOT_GITHUB_TOKEN": self.token.get_secret_value()}
-            command = self.settings.container_command
-            try:
-                result = await run(
-                    command, "run", "--rm", "--name", name, "--pull", "never",
-                    "--network", self.settings.code_network, "--memory", "2g",
-                    "--cpus", "2", "--pids-limit", "128", "--cap-drop", "ALL",
-                    "--security-opt", "no-new-privileges", "--read-only",
-                    "--user", f"{os.getuid()}:{os.getgid()}",
-                    "--tmpfs", "/tmp:rw,size=128m", "-e", "HOME=/tmp", "-e", "COPILOT_HOME=/tmp",
-                    "-e", "COPILOT_AUTO_UPDATE=false", "-e", "COPILOT_GITHUB_TOKEN",
-                    "--mount", f"type=bind,source={isolated},target=/workspace",
-                    "--workdir", "/workspace", self.settings.code_image,
-                    "-p", prompt, "--disable-builtin-mcps", "--no-custom-instructions", "--no-ask-user",
-                    "--allow-tool=view", "--allow-tool=glob", "--allow-tool=grep",
-                    "--allow-tool=edit", "--allow-tool=create",
-                    "--deny-tool=shell", "--deny-tool=web_fetch",
-                    directory=isolated, timeout=self.settings.copilot_timeout, env=env,
-                )
-            finally:
-                await run(command, "rm", "-f", name, directory=isolated,
-                          timeout=15, env={"PATH": self.path})
-            if result.status:
-                raise RuntimeError(f"Copilot exited with status {result.status}")
-            for folder in ("src", "frontend/src"):
-                source = isolated / folder
-                if (source.is_symlink() or not source.is_dir()
-                        or not source.resolve().is_relative_to(isolated)):
-                    raise ValueError("Unexpected code-agent source directory")
-                for path in source.rglob("*"):
-                    if path.is_symlink() or not (path.is_dir() or path.is_file()):
-                        raise ValueError("Only ordinary files and directories are permitted")
-                destination = checkout / folder
-                shutil.rmtree(destination)
-                shutil.copytree(source, destination)
+        if result.status:
+            raise RuntimeError(f"Copilot SDK worker exited with status {result.status}")
 
 
 class Verifier(Protocol):
@@ -117,17 +99,28 @@ class ContainerVerifier:
         command = self.settings.container_command
         contract = TypeAdapter(list[CalculatorExample]).dump_json(examples)
         try:
-            result = await run(
-                command, "run", "--rm", "--name", name, "--pull", "never",
+            created = await run(
+                command, "create", "--name", name, "--pull", "never",
                 "--network", "none", "--memory", "2g", "--cpus", "2", "--pids-limit", "128",
                 "--cap-drop", "ALL", "--security-opt", "no-new-privileges",
                 "--read-only", "--tmpfs", "/tmp:rw,noexec,size=128m",
-                "-i", "-v", f"{checkout}:/candidate:ro",
-                self.settings.verifier_image,
+                "-i", "-v", "/candidate", self.settings.verifier_image,
+                directory=checkout, timeout=self.settings.code_timeout, env=self.env,
+            )
+            if created.status:
+                raise RuntimeError("The isolated verifier image could not start")
+            copied = await run(
+                command, "cp", f"{checkout}/.", f"{name}:/candidate",
+                directory=checkout, timeout=self.settings.code_timeout, env=self.env,
+            )
+            if copied.status:
+                raise RuntimeError("The verified checkout could not be staged")
+            result = await run(
+                command, "start", "-a", "-i", name,
                 directory=checkout, timeout=self.settings.code_timeout, env=self.env, stdin=contract,
             )
         finally:
-            await run(command, "rm", "-f", name, directory=checkout, timeout=15, env=self.env)
+            await run(command, "rm", "-f", "-v", name, directory=checkout, timeout=15, env=self.env)
         return result.status == 0
 
 

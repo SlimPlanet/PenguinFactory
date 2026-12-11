@@ -36,8 +36,14 @@ flowchart TD
 
 ## GitHub credentials
 
-Use the smallest credential scope for your Calculator fork and project. The Project integration may need a separate credential from Copilot CLI. Copilot documents a personal fine-grained token with **Copilot Requests** or supported OAuth. Keep tokens out of commands recorded in shell history and out of screenshots. Details are in `docs/github.md`.
+Use the smallest credential scope for your Calculator fork and project. The Project integration uses one GitHub credential. The Copilot SDK uses the local model with its OpenAI-compatible provider. Keep tokens out of commands recorded in shell history and out of screenshots. Details are in `docs/github.md`.
 
 ## Checkpoint
 
 If the model bundle is still downloading, continue with Knowledge once the embedding files are present. Verify the SHA-256 and set the service start timeouts before moving to the LLM exercise. If the browser fails to load, check the exact path under `/function/api/` and verify the frontend build.
+
+## Previous native verification
+
+This dashboard capture is from the local Playwright run on 11 December 2026.
+
+![Penguin Factory dashboard during the verified native run](../evidence/native-dashboard.png)

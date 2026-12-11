@@ -65,10 +65,10 @@ class DeliverySettings(StrictSettingsModel):
     max_attempts: Positive
     item_budget: Positive
     developer_enabled: bool
-    code_image: str
-    code_network: str
+    copilot_runtime: Path
+    code_tool_budget: Positive
     container_command: str
-    copilot_token: SecretStr | None = None
+    container_host: str | None = None
     copilot_timeout: Positive
     repairs: Annotated[int, Field(ge=0, le=3)]
     checks: tuple[str, ...]

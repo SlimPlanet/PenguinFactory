@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
 set -euo pipefail
 cd "$(dirname "$0")/.."
-docker build -f deploy/code/Dockerfile.copilot -t penguin-copilot:local deploy/code
+uv sync --locked --group embeddings --group code
+./scripts/install-copilot-runtime.sh
+
 work=$(mktemp -d)
 trap 'rm -rf -- "$work"' EXIT
 cp deploy/code/verify.py "$work/"

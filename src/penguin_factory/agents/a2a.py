@@ -100,12 +100,23 @@ class A2ASpecifier:
         if "specification" not in {skill["id"] for skill in card["skills"]}:
             raise RuntimeError("The A2A endpoint did not advertise specification")
         client = A2AClient(agent=card, http_client=self.client)
-        result = await client.send_message({
-            "role": "user", "message_id": str(uuid4()), "parts": [{"text": brief}],
-        }, configuration={"blocking": True, "accepted_output_modes": ["application/json"]})
-        if "result" not in result or "status" not in result["result"]:
+        task_id = None
+        async for message in client.stream_message(
+            {"role": "user", "message_id": str(uuid4()), "parts": [{"text": brief}]},
+            configuration={"accepted_output_modes": ["application/json"]},
+        ):
+            if "result" not in message:
+                raise RuntimeError("Specification delegation returned an A2A error")
+            event = message["result"]
+            if "task" in event:
+                task_id = event["task"]["id"]
+            elif "status_update" in event:
+                task_id = event["status_update"]["task_id"]
+            elif "artifact_update" in event:
+                task_id = event["artifact_update"]["task_id"]
+        if task_id is None:
             raise RuntimeError("Specification delegation did not return an A2A task")
-        return result["result"]["id"]
+        return task_id
 
     async def result(self, key: str) -> Specification | None:
         client = A2AClient(agent=f"{self.url}/", http_client=self.client)

@@ -66,3 +66,16 @@ provider takes a URL and model identifier from AppSettings. The workshop uses
 FastEmbed with a model path and offline mode. llama.cpp and FastEmbed each run
 in their own process or container. LiteLLM is an optional future adapter when
 an integration requires a provider interface that differs from OpenAI's API.
+
+## Local code generation
+
+Penguin Developer uses the Microsoft Copilot SDK in a separate process. The
+SDK uses its in-process runtime and sends OpenAI Chat Completions to the same
+llama.cpp service as the other agents. BYOK mode disables GitHub-hosted
+inference. The SDK runs in allow-all mode and approves its configured tool
+calls immediately.
+
+The SDK receives workspace inspection and source-writing tools. It has no
+shell execution tool, repository credentials, or Kubernetes access. The
+controller handles publication independently and uses a network-disabled
+container to run the candidate against the human-approved arithmetic examples.

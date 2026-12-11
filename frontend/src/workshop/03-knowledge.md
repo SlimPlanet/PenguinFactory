@@ -32,3 +32,10 @@ Once the records show indexed fragments, search using the same phrase in the bro
 ## Files and checkpoint
 
 Read `knowledge/domain.py`, `knowledge/storage.py`, `knowledge/embeddings.py`, and the first SQL migration. Use the returned fragments as context for the next chapter. If indexing stalls, inspect the queue and dead letters in SlimFaaS. Encrypted and scanned PDFs need an extractable text version.
+
+## Previous native verification
+
+The capture shows results returned from the indexed engineering document in the
+11 December 2026 local Playwright run.
+
+![Real document fragments in the knowledge base](../evidence/native-knowledge.png)

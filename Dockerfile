@@ -6,7 +6,7 @@ COPY frontend/ .
 RUN npm run build
 
 FROM python:3.14.4-slim-bookworm AS python-base
-COPY --from=ghcr.io/astral-sh/uv:0.9.0 /uv /usr/local/bin/uv
+RUN pip install --no-cache-dir uv==0.9.0
 ENV PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1
 WORKDIR /app
 COPY pyproject.toml uv.lock ./

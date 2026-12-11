@@ -257,7 +257,7 @@ function FactoryBoard({ client, config }: { client: FactoryClient; config: Runti
         {board.data.filter(card => (card.status ?? "Backlog") === stage).map(card =>
           <article className="board__card" key={card.id}>
             <a href={card.content.url}>#{card.content.number} {card.content.title}</a>
-            <details><summary>Read brief and specification</summary><p>{card.content.body}</p></details>
+            <details><summary>Read brief and specification</summary><p>{card.specification ?? card.content.body}</p></details>
             {card.execution?.detail && <p>{card.execution.detail}</p>}
             {card.execution?.pull_number && <a href={`${config?.repository}/pull/${card.execution.pull_number}`}>Pull request #{card.execution.pull_number}</a>}
             {card.execution?.head_sha && <a href={`${config?.repository}/commit/${card.execution.head_sha}/checks`}>CI checks</a>}

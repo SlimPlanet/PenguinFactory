@@ -38,6 +38,7 @@ export interface Fragment {
 export interface Card {
   readonly id: string;
   readonly status: string | null;
+  readonly specification: string | null;
   readonly content: { readonly title: string; readonly body: string; readonly number: number; readonly url: string };
   readonly execution: {
     readonly state: string;

@@ -189,7 +189,9 @@ def create_app(settings: AppSettings, path: str) -> FastAPI:
             result: list[dict[str, Any]] = []
             for item in items:
                 local = await ledger.get(item.id)
+                specification = local.spec.issue_body(item.content.brief) if local and local.spec else None
                 result.append({**item.model_dump(mode="json"),
+                               "specification": specification,
                                "execution": local.model_dump(mode="json") if local else None})
             return result
 

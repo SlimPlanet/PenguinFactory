@@ -1,5 +1,8 @@
+import json
+
+import httpx
 import pytest
-from pydantic import ValidationError
+from pydantic import SecretStr, ValidationError
 
 from penguin_factory.delivery.domain import (
     TRANSITIONS,
@@ -9,6 +12,7 @@ from penguin_factory.delivery.domain import (
     State,
     verdict,
 )
+from penguin_factory.delivery.github import GitHub, Issue
 from penguin_factory.knowledge.domain import chunks, digest_of, extract
 from penguin_factory.settings import KnowledgeSettings, load_settings
 
@@ -50,6 +54,35 @@ def test_invalid_decimal_acceptance_example_distinguishes_valid_operands() -> No
         CalculatorExample(operation="add", left="1.00", right="1.20", result=None, error="invalid_decimal")
     with pytest.raises(ValidationError, match="invalid_decimal"):
         CalculatorExample(operation="add", left="abc", right="1.20", result="2.20", error=None)
+
+
+async def test_specification_reply_reconciles_and_revalidates_exact_content() -> None:
+    settings = load_settings().github.model_copy(update={"token": SecretStr("test")})
+    issue = Issue.model_validate({
+        "id": "issue", "number": 1, "title": "Addition", "body": "Original brief", "url": "https://example.com",
+        "repository": {"nameWithOwner": settings.repository},
+    })
+    specification = proposal()
+    comments: list[dict[str, str]] = []
+
+    def handle(request: httpx.Request) -> httpx.Response:
+        if request.method == "PATCH" and request.url.path.endswith("/issues/1"):
+            return httpx.Response(403)
+        assert request.url.path.endswith("/issues/1/comments")
+        if request.method == "GET":
+            return httpx.Response(200, json=comments)
+        assert request.method == "POST"
+        comments.append(json.loads(request.content))
+        return httpx.Response(201, json=comments[-1])
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handle)) as client:
+        github = GitHub(client, settings)
+        await github.publish_specification(issue, specification)
+        await github.publish_specification(issue, specification)
+        assert len(comments) == 1
+        assert await github.specification_matches(issue, specification)
+        comments[0]["body"] += "\nChanged after publication"
+        assert not await github.specification_matches(issue, specification)
 
 
 @pytest.mark.parametrize(("status", "conclusion", "expected"), [

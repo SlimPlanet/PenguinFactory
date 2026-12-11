@@ -213,8 +213,7 @@ def create_app(settings: AppSettings, path: str) -> FastAPI:
             if (not item or not card or item.status != State.TO_REVIEW
                     or not card.spec or not card.spec.ready()):
                 raise HTTPException(409, "This specification cannot be approved")
-            original = item.content.body.split("<!-- penguin-spec:", 1)[0].strip()
-            if item.content.body.strip() != card.spec.issue_body(original).strip():
+            if not await github.specification_matches(item.content, card.spec):
                 raise HTTPException(409, "The GitHub specification changed since it was generated")
             await github.move(field, item_id, State.READY)
             return {"status": State.READY}

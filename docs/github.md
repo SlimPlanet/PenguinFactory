@@ -30,6 +30,10 @@ and diagnostic files. The locally hosted LLM supplies code generation through
 the Copilot SDK's OpenAI-compatible provider. It does not need a Copilot
 subscription or a second credential.
 
+If the API rejects editing the issue with HTTP 403 or 405, the Factory publishes
+the specification as an issue comment. Both the issue-body and comment paths
+require the exact stored specification before a human can move the card to Ready.
+
 ## Native developer
 
 ```sh

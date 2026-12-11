@@ -3,33 +3,40 @@ import { expect, test } from "@playwright/test";
 test("the approved feature creates a real PR with successful CI @github", async ({ page, request }, info) => {
   test.setTimeout(1_800_000);
   const title = `Workshop decimal addition ${crypto.randomUUID().slice(0, 8)}`;
+  const resumeIssue = process.env.PENGUIN_LIVE_ISSUE;
+  if (resumeIssue !== undefined) expect(resumeIssue).toMatch(/^[1-9]\d*$/);
   const config = await (await request.get("api/config")).json() as
     { github: boolean; repository: string };
   expect(config.github).toBe(true);
   await page.goto("./#software-factory");
-  await page.getByLabel("Title").fill(title);
-  await page.getByLabel("Brief").fill(
-    "Implement decimal addition only using the existing FastAPI router in src/penguin_calculator/operations.py. " +
-    "POST /api/calculate accepts operation=add and two signed decimal strings named left and right. " +
-    "Return the exact value as a string under result, keeping the greater input scale. " +
-    "The acceptance cases are 0.1 plus 0.2 -> 0.3, 1.20 plus 2.3 -> 3.50, and -2.5 plus 0.5 -> -2.0. " +
-    "An invalid signed decimal such as abc plus 1 must give HTTP 422 with detail.code=invalid_decimal. " +
-    "Use the engineering rules as references. The product owner approved the scale and error rules.",
-  );
-  await page.getByRole("button", { name: "Create GitHub card" }).click();
-  await expect(page.getByRole("status")).toContainText("Created", { timeout: 60_000 });
-  await page.screenshot({ path: info.outputPath("github-issue.png"), fullPage: true });
+  if (resumeIssue === undefined) {
+    await page.getByLabel("Title").fill(title);
+    await page.getByLabel("Brief").fill(
+      "Implement decimal addition only using the existing FastAPI router in src/penguin_calculator/operations.py. " +
+      "POST /api/calculate accepts operation=add and signed decimal strings named left and right. " +
+      "Return the exact value under result, preserving the larger number of digits after the decimal dot, " +
+      "including zeros. The examples are 0.1 plus 0.2 -> 0.3, 1.20 plus 2.3 -> 3.50, and -2.5 plus 0.5 -> -2.0. " +
+      "An invalid signed decimal such as abc plus 1 must give HTTP 422 with detail.code=invalid_decimal. " +
+      "Use the engineering rules as references. The product owner approved the scale and error rules.",
+    );
+    await page.getByRole("button", { name: "Create GitHub card" }).click();
+    await expect(page.getByRole("status")).toContainText("Created", { timeout: 60_000 });
+    await page.screenshot({ path: info.outputPath("github-issue.png"), fullPage: true });
+  }
   const readBoard = async () => {
     const response = await request.get("api/board");
     expect(response.ok()).toBe(true);
-    const cards = await response.json() as { content: { title: string; url: string }; status: string;
+    const cards = await response.json() as { content: { title: string; url: string; number: number }; status: string;
       execution: { pull_number: number | null; head_sha: string | null } | null }[];
-    return cards.find(item => item.content.title === title);
+    return cards.find(item => resumeIssue === undefined
+      ? item.content.title === title : item.content.number === Number(resumeIssue));
   };
   await expect.poll(async () => (await readBoard())?.status, { timeout: 480_000, intervals: [15000] })
     .toBe("To Review");
   await page.getByRole("button", { name: "Refresh board" }).click();
-  const card = page.getByRole("article").filter({ hasText: title });
+  const specified = await readBoard();
+  expect(specified).toBeDefined();
+  const card = page.getByRole("article").filter({ hasText: specified?.content.title ?? title });
   await expect(card).toBeVisible();
   await page.screenshot({ path: info.outputPath("github-specification.png"), fullPage: true });
   // The trusted reviewer moves the named card to Ready in GitHub during this window.

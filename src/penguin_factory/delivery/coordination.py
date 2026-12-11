@@ -54,7 +54,6 @@ class Coordination:
             return False
         if remote.status == State.BACKLOG:
             await self.github.move(field, remote.id, State.SPECIFICATION)
-        original = remote.content.body.split("<!-- penguin-spec:", 1)[0].strip()
         async with self.ledger.db.connection() as conn:
             row = await (await conn.execute(
                 "SELECT a2a_task_id FROM cards WHERE item_id = %s", (remote.id,)
@@ -62,13 +61,13 @@ class Coordination:
         assert row
         task_id: str | None = row["a2a_task_id"]
         if task_id is None:
-            evidence = await self.library.search(f"{remote.content.title} {original}"[:1000])
+            evidence = await self.library.search(f"{remote.content.title} {remote.content.brief}"[:1000])
             context = "\n".join(
                 f"{item.name} v{item.version} fragment {item.position}: {item.content}"
                 for item in evidence
             )
             task_id = await self.specifier.submit(
-                f"Feature: {remote.content.title}\nBrief: {original}\nProject rules:\n{context}"
+                f"Feature: {remote.content.title}\nBrief: {remote.content.brief}\nProject rules:\n{context}"
             )
             async with self.ledger.db.connection() as conn:
                 await conn.execute("UPDATE cards SET a2a_task_id = %s WHERE item_id = %s",
@@ -90,8 +89,7 @@ class Coordination:
 
     async def _write_spec(self, card: Card, remote: ProjectCard) -> None:
         assert card.spec is not None
-        original = remote.content.body.split("<!-- penguin-spec:", 1)[0].strip()
-        await self.github.update_issue(card.issue_number, card.spec.issue_body(original))
+        await self.github.publish_specification(remote.content, card.spec)
 
     async def dispatch(self) -> int:
         field, board = await self.github.board()
@@ -108,8 +106,7 @@ class Coordination:
                 if card is None or card.spec is None:
                     continue
                 fingerprint = card.spec.fingerprint()
-                original = remote.content.body.split("<!-- penguin-spec:", 1)[0].strip()
-                exact_review = remote.content.body.strip() == card.spec.issue_body(original).strip()
+                exact_review = await self.github.specification_matches(remote.content, card.spec)
                 if card.state == State.TO_REVIEW and remote.status == State.READY and exact_review:
                     card = await self.ledger.transition(card, State.READY, reviewed_hash=fingerprint)
                 if card.state == State.READY and exact_review and card.spec and card.spec.ready():

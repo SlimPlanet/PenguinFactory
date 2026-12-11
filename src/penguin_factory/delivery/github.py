@@ -5,7 +5,7 @@ import httpx
 from pydantic import BaseModel, Field
 
 from ..settings import GitHubSettings
-from .domain import Check, State
+from .domain import Check, Specification, State
 
 
 class IssueRepository(BaseModel):
@@ -19,6 +19,10 @@ class Issue(BaseModel):
     body: str
     url: str
     repository: IssueRepository
+
+    @property
+    def brief(self) -> str:
+        return self.body.split("<!-- penguin-spec:", 1)[0].strip()
 
 
 class ProjectCard(BaseModel):
@@ -166,8 +170,31 @@ class GitHub:
             json={"title": title, "body": f"{body}\n\n<!-- penguin-request:{key} -->"},
         ))
 
-    async def update_issue(self, number: int, body: str) -> None:
-        await self.request("PATCH", f"{self.repo}/issues/{number}", json={"body": body})
+    async def specification_matches(self, issue: Issue, specification: Specification) -> bool:
+        body = specification.issue_body(issue.brief).strip()
+        if issue.body.strip() == body:
+            return True
+        for page in range(1, 21):
+            comments = await self.request(
+                "GET", f"{self.repo}/issues/{issue.number}/comments", params={"per_page": 100, "page": page},
+            )
+            if any((comment.get("body") or "").strip() == body for comment in comments):
+                return True
+            if len(comments) < 100:
+                return False
+        raise RuntimeError("Comment reconciliation exceeded the workshop repository budget")
+
+    async def publish_specification(self, issue: Issue, specification: Specification) -> None:
+        if await self.specification_matches(issue, specification):
+            return
+        body = specification.issue_body(issue.brief).strip()
+        path = f"{self.repo}/issues/{issue.number}"
+        try:
+            await self.request("PATCH", path, json={"body": body})
+        except httpx.HTTPStatusError as error:
+            if error.response.status_code not in {403, 405}:
+                raise
+            await self.request("POST", f"{path}/comments", json={"body": body})
 
     async def pull_for_branch(self, branch: str) -> Pull | None:
         owner = self.settings.repository.split("/")[0]

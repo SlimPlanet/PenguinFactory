@@ -13,12 +13,14 @@ This file records the tested scope as of 11 December 2026.
   FastAPI router for agent-generated operations.
 - [Factory CI](https://github.com/SlimPlanet/PenguinFactory/actions/runs/48786134481)
   passed its checks and deployment matrix on native Linux AMD64, native Linux
-  ARM64, and Kind on Linux AMD64. [The next run](https://github.com/SlimPlanet/PenguinFactory/actions/runs/48787989625)
-  covers the revision that adds the dedicated periodic worker image.
+  ARM64, and Kind on Linux AMD64. The same matrix passed after adding the
+  dedicated periodic worker image. [Factory CI with the periodic worker](https://github.com/SlimPlanet/PenguinFactory/actions/runs/48787989625)
 - [Multi-architecture publication](https://github.com/SlimPlanet/PenguinFactory/actions/runs/48786376784)
   succeeded for the app, embedding and inference images on Linux AMD64 and ARM64.
   [The next image run](https://github.com/SlimPlanet/PenguinFactory/actions/runs/48788453413)
-  also builds the periodic worker image.
+  also published the periodic worker image. An anonymous pull token request
+  for the app package returned HTTP 401. The workshop can build the pinned
+  images locally.
 
 ## Observed locally
 
@@ -31,7 +33,8 @@ This file records the tested scope as of 11 December 2026.
   returned HTTP 404. A repeated document deletion also returned HTTP 404.
 - Eight concurrent uploads of identical bytes used a single document ID and
   version. Five explicitly submitted SlimFaaS parse replays resulted in a
-  single indexed fragment.
+  single indexed fragment. A separate queued document survived a native
+  SlimFaaS restart, was delivered once, and still deduplicated after startup.
 - The [reference ingestion run](docs/evidence/native-ingestion-summary.json)
   processed 1,804,000 bytes and 2,432 fragments in 37.7 seconds. SlimFaaS
   reported three ready embedding replicas at peak with the queue-metric profile.
@@ -58,6 +61,10 @@ This file records the tested scope as of 11 December 2026.
   The independent verifier passed [three API examples](docs/evidence/native-calculator-sdk.json).
   Earlier candidates failed startup or route checks. The starter now provides a
   registered, empty FastAPI router.
+- After the product owner confirmed scale and invalid input, the SDK passed
+  all [four approved examples](docs/evidence/native-calculator-approved.json)
+  in an isolated verifier on the second attempt. Concurrent generation of
+  subtraction and multiplication candidates ran, and both failed verification.
 - OpenTelemetry Collector forwarded traces to Jaeger and to MLflow backed
   by PostgreSQL. Jaeger returned API trace IDs and the MLflow trace table
   contained collected records. Prometheus returned metrics for all nine
@@ -70,13 +77,25 @@ This file records the tested scope as of 11 December 2026.
   SlimFaaS also ran the periodic Kubernetes job successfully with its own image.
 - [Screenshots](frontend/public/evidence) came from the live browser checks.
 
+## Live GitHub campaign
+
+- [GitHub Project #2](https://github.com/orgs/SlimPlanet/projects/2) is linked to
+  PenguinCalculator and contains all eleven workshop Status options.
+- The live Playwright run created and attached
+  [issue #10](https://github.com/SlimPlanet/PenguinCalculator/issues/10).
+  The manager moved it to `Specification` and the PO returned a typed A2A
+  proposal. GitHub accepted the reads and rejected both the issue update and
+  the specification reply with HTTP 403. The
+  [recorded result](docs/evidence/live-github-summary.json) includes a Jaeger
+  trace ID for both denied requests. The remote card remains in `Specification`.
+  No pull request was created.
+
 ## Open qualifications
 
-- [GitHub Project #2](https://github.com/orgs/SlimPlanet/projects/2) exists and is linked to
-  PenguinCalculator. The refreshed GitHub OAuth credential has the `project`
-  scope. The proxy blocked the Status-field mutation with HTTP 403. The project
-  must have its workshop Status options and Board view before the live campaign.
-  No Calculator feature has been published via an agent-generated pull request.
+- The [subsequent CI run](https://github.com/SlimPlanet/PenguinFactory/actions/runs/48789398919)
+  intermittently failed to reawaken embeddings on Kind even though its two
+  native jobs passed. The test now waits for both replica counters to reach
+  zero and bounds each wake-up request.
 - Earlier CI deployments exposed unreliable idle transitions with the
   queue-metric profile.
   The default deployments use the native wake/idle policy. Autoscaling remains

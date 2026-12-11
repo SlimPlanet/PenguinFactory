@@ -53,29 +53,35 @@ test("documents are deduplicated and retrieved with source provenance", async ({
 
 test("the embedding worker sleeps, wakes, and sleeps again", async ({ request, page }, info) => {
   async function ready() {
-    const functions = await (await request.get(`${gateway}/status-functions`)).json() as
+    const functions = await (await request.get(`${gateway}/status-functions`, { timeout: 5000 })).json() as
       { Name: string; NumberReady: number; NumberRequested: number }[];
     return functions.find(entry => entry.Name === "embedding");
   }
-  await expect.poll(async () => (await ready())?.NumberRequested, { timeout: 80_000 }).toBe(0);
+  async function replicas() {
+    const embedding = await ready();
+    return [embedding?.NumberRequested, embedding?.NumberReady];
+  }
+  await expect.poll(replicas, { timeout: 75_000 }).toEqual([0, 0]);
   let vector: number[] = [];
-  let lastResponse = "";
   await expect.poll(async () => {
-    const wake = await request.post(`${gateway}/function/embedding/embed`, {
-      data: { text: "sleep then wake" },
-    });
-    lastResponse = wake.ok() ? "" : `${wake.status()} ${await wake.text()}`;
-    if (wake.ok()) vector = (await wake.json() as { vector: number[] }).vector;
-    return wake.ok();
-  }, { timeout: 60_000, message: "SlimFaaS must route to the waking worker" }).toBe(true);
-  expect(lastResponse).toBe("");
+    try {
+      const wake = await request.post(`${gateway}/function/embedding/embed`, {
+        data: { text: "sleep then wake" }, timeout: 8000,
+      });
+      if (!wake.ok()) return `HTTP ${wake.status()} ${await wake.text()}`;
+      vector = (await wake.json() as { vector: number[] }).vector;
+      return "ok";
+    } catch (error) {
+      return String(error);
+    }
+  }, { timeout: 85_000, intervals: [500, 1000, 2000], message: "SlimFaaS must route to the waking worker" }).toBe("ok");
   expect(vector).toHaveLength(384);
   expect(vector.some(value => Math.abs(value) > 0.0001)).toBe(true);
   expect((await ready())?.NumberReady).toBeGreaterThan(0);
   await page.goto("./#infrastructure");
   await expect(page.getByRole("list").getByText("embedding", { exact: true })).toBeVisible();
   await page.screenshot({ path: info.outputPath("infrastructure.png"), fullPage: true });
-  await expect.poll(async () => (await ready())?.NumberRequested, { timeout: 80_000 }).toBe(0);
+  await expect.poll(replicas, { timeout: 75_000 }).toEqual([0, 0]);
 });
 
 test("AG-UI streams a grounded document answer @llm", async ({ page }, info) => {

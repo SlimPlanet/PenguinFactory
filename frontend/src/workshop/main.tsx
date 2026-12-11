@@ -49,6 +49,7 @@ function Workshop() {
         <a key={item.id} href={`#${item.id}`} aria-current={item === chapter ? "page" : undefined}>
           {item.title}<small>{item.minutes} min</small>
         </a>)}</nav>
+      <a className="sidebar__workshop" href="../guided-tour/">Guide d’installation en français →</a>
       <a className="sidebar__workshop" href="https://github.com/SlimPlanet/PenguinFactory">GitHub repository ↗</a>
     </aside>
     <main className="shell__main workshop">

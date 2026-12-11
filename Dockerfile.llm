@@ -20,4 +20,6 @@ RUN set -eux; \
 ENV LD_LIBRARY_PATH=/opt/llama
 COPY models/Qwen3-4B-Q4_K_M.gguf /models/Qwen3-4B-Q4_K_M.gguf
 USER 10001
+HEALTHCHECK --interval=3s --timeout=3s --retries=40 \
+  CMD ["bash", "-ec", "exec 3<>/dev/tcp/127.0.0.1/8000; printf 'GET /health HTTP/1.0\r\n\r\n' >&3; read -r protocol code rest <&3; test \"$code\" = 200"]
 ENTRYPOINT ["/opt/llama/llama-server"]

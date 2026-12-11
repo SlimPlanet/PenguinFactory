@@ -9,6 +9,9 @@ rules:
   - apiGroups: [""]
     resources: [pods, endpoints, services]
     verbs: [get, list, watch]
+  - apiGroups: [""]
+    resources: [pods/log]
+    verbs: [get]
   - apiGroups: [apps]
     resources: [deployments, statefulsets, replicasets]
     verbs: [get, list, watch]
@@ -74,6 +77,7 @@ spec:
           env:
             - {name: SlimFaas__BaseSlimDataUrl, value: "http://{pod_name}.slimfaas.{namespace}.svc:3262"}
             - {name: SlimData__Directory, value: /database}
+            - {name: SlimFaas__ExposeLogs, value: "true"}
             - {name: Data__DefaultVisibility, value: Public}
             - {name: SlimFaas__DeadLetterQueue__EnableFront, value: "true"}
             - {name: SlimFaas__DeadLetterQueue__DefaultVisibility, value: Public}

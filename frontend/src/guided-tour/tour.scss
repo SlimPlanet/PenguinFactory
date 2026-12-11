@@ -1,0 +1,27 @@
+.tour { max-width: 77rem; }
+.tour__skip { position: absolute; z-index: 1; background: white; padding: .8rem; transform: translateY(-120%); }
+.tour__skip:focus { transform: translateY(0); }
+.tour__cover {
+  background: linear-gradient(90deg, #10243bfa 3%, #10243bd9 48%, #12253e16), url("/penguins.jpg") center 54% / cover;
+  border-radius: 1.15rem;
+  color: #fff;
+  display: grid;
+  align-items: end;
+  min-height: 18rem;
+  margin-bottom: 1rem;
+  padding: clamp(1.25rem, 5vw, 3rem);
+}
+.tour__cover p { max-width: 38rem; line-height: 1.55; margin-bottom: 1.2rem; }
+.tour__cover .button { display: inline-block; }
+.tour__step { line-height: 1.6; padding: clamp(1rem, 3vw, 2rem); scroll-margin-top: 1rem; }
+.tour__step h2 { font-size: clamp(1.25rem, 2.5vw, 1.65rem); }
+.tour__step h3 { font-size: 1.08rem; }
+.tour__step li + li { margin-top: .55rem; }
+.tour__step pre { white-space: pre; overflow-x: auto; margin: .85rem 0 .45rem; }
+.tour__step details { margin: 1.1rem 0; border-top: 1px solid var(--line); padding-top: .75rem; }
+.tour__step summary { font-weight: 650; }
+.tour__copy { font-size: .79rem; padding: .35rem .65rem; margin-bottom: .85rem; }
+.tour__copy-status { margin-left: .55rem; color: var(--muted); font-size: .85rem; }
+.tour__modes { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr)); gap: .75rem; margin: 1.25rem 0; }
+.tour__modes article { min-width: 0; border: 1px solid var(--line); border-radius: .75rem; padding: 1rem; }
+.tour__modes article p:last-child { margin-bottom: 0; }

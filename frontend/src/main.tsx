@@ -345,6 +345,7 @@ function App({ client }: { client: FactoryClient }) {
       <nav aria-label="Factory">{pages.map(item => <a key={item} href={`#${slug(item)}`}
         aria-current={page === item ? "page" : undefined}>{item}</a>)}</nav>
       <a className="sidebar__workshop" href="workshop/index.html">Workshop ↗</a>
+      <a className="sidebar__workshop" href="guided-tour/index.html">Guide d’installation →</a>
     </aside>
     <main className="shell__main"><ErrorLine>{config.error}</ErrorLine>{views[page]}</main>
   </div>;

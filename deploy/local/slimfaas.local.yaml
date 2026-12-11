@@ -7,7 +7,7 @@ cluster:
   nodeHttpPortBase: 8421
   raftPortBase: 8462
   nodeLogLevel: Warning
-  exposeLogs: false
+  exposeLogs: true
 
 processPorts:
   from: 8580

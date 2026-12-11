@@ -1,0 +1,147 @@
+name: penguin-factory-docker
+
+x-function-labels: &function-labels
+  SlimFaas/Function: "true"
+  SlimFaas/Namespace: penguin-factory-docker
+  SlimFaas/DefaultVisibility: Public
+  SlimFaas/MinActiveReplicas: "1"
+  SlimFaas/MinIdleReplicas: "0"
+  SlimFaas/TimeoutSecondBeforeSetReplicasMin: "15"
+  SlimFaas/NumberParallelRequest: "1"
+  SlimFaas/NumberParallelRequestPerPod: "1"
+  SlimFaas/Configuration: '{"DefaultAsync":{"HttpTimeout":90,"TimeoutRetries":[2,5,15],"HttpStatusRetries":[500,502,503,504],"DeadLetterQueue":{"Enabled":true,"MaxLength":100,"MaxAgeSeconds":86400}}}'
+
+x-function-env: &function-env
+  PENGUIN_PROFILE: kubernetes
+
+x-delivery-env: &delivery-env
+  <<: *function-env
+  PENGUIN__GITHUB__REPOSITORY:
+  PENGUIN__GITHUB__PROJECT_ID:
+  PENGUIN__GITHUB__CAMPAIGN:
+  PENGUIN__GITHUB__TOKEN:
+  PENGUIN__GITHUB__MCP_ENABLED:
+  PENGUIN__GITHUB__REQUEST_TIMEOUT:
+
+x-python-function: &python-function
+  image: localhost/penguin-app:0.1.0
+  expose: ["8000"]
+  depends_on:
+    postgres:
+      condition: service_healthy
+
+services:
+  slimfaas:
+    image: axaguildev/slimfaas:0.89.2
+    container_name: penguin-factory-docker-slimfaas
+    hostname: penguin-factory-docker-slimfaas
+    networks:
+      default:
+        aliases: [slimfaas-http]
+    user: "0:0"
+    ports: ["127.0.0.1:${PENGUIN_DOCKER_PORT:-8426}:5000"]
+    environment:
+      DOCKER_HOST: unix:///var/run/docker.sock
+      ASPNETCORE_URLS: http://0.0.0.0:5000
+      SlimFaas__Orchestrator: Docker
+      SlimFaas__Namespace: penguin-factory-docker
+      SlimFaas__BaseSlimDataUrl: http://localhost:3262/
+      SlimFaas__ExposeLogs: "true"
+      SlimData__Directory: /database
+      SlimData__BackupDirectory: /backup
+      Data__DefaultVisibility: Public
+      SlimFaas__DeadLetterQueue__EnableFront: "true"
+      SlimFaas__DeadLetterQueue__DefaultVisibility: Public
+      SlimFaas__Streams__EnableFront: "true"
+      SlimFaas__Streams__DefaultVisibility: Public
+    volumes:
+      - "${PENGUIN_DOCKER_SOCKET:-/var/run/docker.sock}:/var/run/docker.sock"
+      - slimdata:/database
+      - slimdata-backup:/backup
+
+  postgres:
+    image: pgvector/pgvector:0.8.2-pg17-bookworm
+    environment:
+      POSTGRES_USER: penguin
+      POSTGRES_PASSWORD: workshop-local-only
+      POSTGRES_DB: penguin
+    volumes: ["postgres:/var/lib/postgresql/data"]
+    healthcheck:
+      test: [CMD, pg_isready, -U, penguin, -d, penguin]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  api:
+    <<: *python-function
+    build: {context: ../.., target: app}
+    environment:
+      <<: *delivery-env
+      PENGUIN__ROLE: api
+      PENGUIN__GATEWAY__DASHBOARD_URL: "http://127.0.0.1:${PENGUIN_DOCKER_PORT:-8426}"
+    labels:
+      <<: *function-labels
+      app: api
+      SlimFaas/MinIdleReplicas: "1"
+
+  knowledge:
+    <<: *python-function
+    environment: {<<: *function-env, PENGUIN__ROLE: knowledge}
+    labels: {<<: *function-labels, app: knowledge}
+
+  embedding:
+    <<: *python-function
+    image: localhost/penguin-embedding:0.1.0
+    build: {context: ../.., target: embedding}
+    environment: {<<: *function-env, PENGUIN__ROLE: embedding}
+    labels: {<<: *function-labels, app: embedding}
+
+  assistant:
+    <<: *python-function
+    environment: {<<: *function-env, PENGUIN__ROLE: assistant}
+    labels: {<<: *function-labels, app: assistant}
+
+  penguin-po:
+    <<: *python-function
+    environment: {<<: *function-env, PENGUIN__ROLE: po}
+    labels: {<<: *function-labels, app: penguin-po}
+
+  manager:
+    <<: *python-function
+    environment: {<<: *delivery-env, PENGUIN__ROLE: manager}
+    labels: {<<: *function-labels, app: manager}
+
+  developer:
+    <<: *python-function
+    environment: {<<: *function-env, PENGUIN__ROLE: developer}
+    labels: {<<: *function-labels, app: developer}
+
+  penguin-qa:
+    <<: *python-function
+    environment: {<<: *delivery-env, PENGUIN__ROLE: qa}
+    labels: {<<: *function-labels, app: penguin-qa}
+
+  llm:
+    image: localhost/penguin-llm:0.1.0
+    build: {context: ../.., dockerfile: Dockerfile.llm}
+    expose: ["8000"]
+    labels:
+      <<: *function-labels
+      app: llm
+      SlimFaas/TimeoutSecondBeforeSetReplicasMin: "45"
+    command: [--model, /models/Qwen3-4B-Q4_K_M.gguf, --host, 0.0.0.0, --port, "8000",
+              --alias, qwen3-4b, --parallel, "2", --ctx-size, "8192", --threads, "6",
+              --n-gpu-layers, "0", --jinja, --reasoning-budget, "0", --chat-template-kwargs, '{"enable_thinking":false}', --metrics]
+
+  tick:
+    image: localhost/penguin-tick:0.1.0
+    build: {context: ../.., target: tick}
+    depends_on: [slimfaas, api]
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - while sleep 60; do python /app/scripts/tick.py http://slimfaas-http:5000 manager penguin-qa; done
+
+volumes:
+  slimdata:
+  slimdata-backup:
+  postgres:

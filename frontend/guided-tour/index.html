@@ -1,0 +1,187 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#101d32">
+  <meta name="description" content="Installez Penguin Factory sur votre machine avec SlimFaaS natif, Kubernetes ou Docker. Créez votre dépôt, connectez votre projet GitHub et lancez le workshop.">
+  <title>Installer Penguin Factory · Guided Tour</title>
+</head>
+<body>
+  <a class="tour__skip" href="#contenu">Aller au guide</a>
+  <div class="shell">
+    <aside class="sidebar">
+      <a class="sidebar__brand" href="../workshop/index.html"><span aria-hidden="true">🐧</span><strong>Penguin Factory<br>Workshop</strong></a>
+      <nav aria-label="Étapes d’installation">
+        <a href="#prerequis">1. Préparer la machine</a>
+        <a href="#depot">2. Créer le dépôt</a>
+        <a href="#jeton">3. Autoriser GitHub</a>
+        <a href="#projet">4. Préparer le tableau</a>
+        <a href="#lancer">5. Lancer la Factory</a>
+        <a href="#exercice">6. Faire le premier exercice</a>
+        <a href="#logs">7. Suivre les logs</a>
+      </nav>
+      <a class="sidebar__workshop" href="../workshop/index.html">Les chapitres du workshop ↗</a>
+    </aside>
+    <main class="shell__main tour" id="contenu">
+      <header class="tour__cover">
+        <div>
+          <h1>Installer Penguin Factory</h1>
+          <p>Créez votre dépôt Calculator, connectez votre Kanban GitHub et lancez les agents et leurs modèles sur votre machine.</p>
+          <a class="button" href="#prerequis">Commencer l’installation</a>
+        </div>
+      </header>
+
+      <section class="panel tour__step" id="prerequis">
+        <h2>1. Préparer la machine</h2>
+        <p>Utilisez un terminal macOS ou Linux. Sous Windows, exécutez les commandes dans WSL 2 avec l’intégration Docker activée pour votre distribution. Prévoyez plusieurs gigaoctets pour les modèles et les images, et installez Git, GitHub CLI (<code>gh</code>), <code>uv</code> et un moteur Docker démarré.</p>
+        <ul>
+          <li><strong>SlimFaaS natif</strong> installez également Node.js 22.20 ou plus récent et <code>unzip</code>. Docker fournit PostgreSQL et le conteneur de vérification du développeur.</li>
+          <li><strong>Kubernetes</strong> installez <code>kind</code> et <code>kubectl</code>. La commande créera son propre cluster local.</li>
+          <li><strong>Docker</strong> installez Docker Compose v2 ou une version plus récente.</li>
+        </ul>
+        <p>Vérifiez que <code>curl</code> et <code>shasum</code> sont disponibles. La première installation accède à GitHub, Hugging Face et aux registres de paquets et d’images.</p>
+        <pre><code>git --version
+gh --version
+uv --version
+docker info --format '{{.ServerVersion}}'</code></pre>
+        <p><a href="https://docs.astral.sh/uv/getting-started/installation/">Installer uv</a> · <a href="https://cli.github.com/">Installer GitHub CLI</a> · <a href="https://docs.docker.com/compose/install/">Installer Docker Compose</a> · <a href="https://kind.sigs.k8s.io/docs/user/quick-start/">Installer Kind</a></p>
+      </section>
+
+      <section class="panel tour__step" id="depot">
+        <h2>2. Créer votre dépôt Calculator</h2>
+        <ol>
+          <li>Connectez-vous à GitHub. Ouvrez <a href="https://github.com/SlimPlanet/PenguinCalculator">PenguinCalculator</a> et cliquez sur <strong>Fork</strong>.</li>
+          <li>Sélectionnez votre compte comme propriétaire, gardez le nom <code>PenguinCalculator</code> et la branche <code>main</code>, puis cliquez sur <strong>Create fork</strong>. Le fork est le dépôt où les agents ouvriront les issues et les pull requests.</li>
+          <li>Dans le fork, ouvrez <strong>Settings → General → Features</strong> et activez <strong>Issues</strong>. Ouvrez ensuite <strong>Actions</strong> et activez les workflows si GitHub le demande. Le workflow <strong>Calculator CI</strong> doit pouvoir lancer le job <code>verify</code>.</li>
+        </ol>
+        <p>Copiez l’identifiant <code>PROPRIETAIRE/PenguinCalculator</code>. Pour voir les fichiers et lancer la Factory, clonez le second dépôt dans votre terminal.</p>
+        <pre><code>git clone https://github.com/SlimPlanet/PenguinFactory.git
+cd PenguinFactory</code></pre>
+        <p>Si vous explorez uniquement les modèles ou les logs, vous pouvez passer directement à <a href="#lancer">l’étape 5</a>. Pour utiliser un dépôt existant, reprenez le squelette Calculator, l’API <code>POST /api/calculate</code> et le job de CI <code>verify</code> avant l’exercice de développement.</p>
+      </section>
+
+      <section class="panel tour__step" id="jeton">
+        <h2>3. Créer un jeton GitHub</h2>
+        <p>Pour un fork public et un projet personnel, ouvrez <strong>Settings → Developer settings → Personal access tokens → Tokens (classic) → Generate new token (classic)</strong> sur votre compte GitHub.</p>
+        <ol>
+          <li>Nommez le jeton <code>Penguin Factory workshop</code> et choisissez une expiration courte.</li>
+          <li>Cochez <code>public_repo</code> pour le contenu, les issues et les pull requests du fork public, et <code>project</code> pour lire et écrire dans GitHub Projects. Pour un dépôt privé autorisé, le scope <code>repo</code> remplace <code>public_repo</code>.</li>
+          <li>Générez le jeton. Exécutez ces commandes dans le terminal, collez le jeton lorsque <code>read</code> attend une saisie et appuyez sur Entrée. La saisie est masquée.</li>
+        </ol>
+        <pre><code>read -rs PENGUIN__GITHUB__TOKEN &amp;&amp; export PENGUIN__GITHUB__TOKEN &amp;&amp; printf '\n'</code></pre>
+        <p>Vérifiez que GitHub reconnaît votre compte.</p>
+        <pre><code>GH_TOKEN="$PENGUIN__GITHUB__TOKEN" gh api user --jq .login</code></pre>
+        <p>Gardez le jeton dans le terminal ou votre gestionnaire de secrets. L’atelier utilise le modèle local via le SDK Copilot. La connexion GitHub sert à publier les cartes et leurs résultats.</p>
+        <details>
+          <summary>Utiliser une connexion GitHub CLI existante</summary>
+          <pre><code>gh auth login --hostname github.com --web --git-protocol https
+gh auth refresh --hostname github.com --scopes project
+export PENGUIN__GITHUB__TOKEN="$(gh auth token --hostname github.com)"</code></pre>
+          <p>Si <code>gh auth status</code> montre déjà le bon compte, reprenez à <code>gh auth refresh</code>.</p>
+        </details>
+        <p><a href="https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/managing-your-personal-access-tokens">Créer ou révoquer un jeton GitHub</a></p>
+      </section>
+
+      <section class="panel tour__step" id="projet">
+        <h2>4. Configurer votre Kanban GitHub</h2>
+        <p>Dans le terminal où le jeton est chargé, remplacez <code>VOTRE_COMPTE</code> par votre identifiant et adaptez le nom du dépôt si nécessaire. Le script crée le projet, prépare ses statuts et le lie au fork.</p>
+        <pre><code>export OWNER=VOTRE_COMPTE
+export PENGUIN__GITHUB__REPOSITORY="$OWNER/PenguinCalculator"
+export PENGUIN__GITHUB__CAMPAIGN=workshop-01
+
+GH_TOKEN="$PENGUIN__GITHUB__TOKEN" uv run --no-project --python 3.14 python scripts/init-project.py \
+  --owner "$OWNER" \
+  --repository "$PENGUIN__GITHUB__REPOSITORY" \
+  --title "Penguin Calculator Workshop"</code></pre>
+        <p>Copiez l’identifiant <code>PVT_…</code> imprimé par le script. Ouvrez l’URL indiquée, choisissez la disposition <strong>Board</strong>, regroupez par <strong>Status</strong> et enregistrez la vue.</p>
+        <pre><code>export PENGUIN__GITHUB__PROJECT_ID=PVT_VOTRE_IDENTIFIANT</code></pre>
+        <details>
+          <summary>Préparer le tableau dans le navigateur</summary>
+          <ol>
+            <li>Depuis votre profil, ouvrez <strong>Projects → New project</strong>. Si le script a déjà créé le projet, ouvrez-le depuis votre profil.</li>
+            <li>Dans <strong>Settings → Status</strong>, configurez les options dans cet ordre. <strong>Backlog</strong>, <strong>Specification</strong>, <strong>To Review</strong>, <strong>Ready</strong>, <strong>Queued</strong>, <strong>Coding</strong>, <strong>Testing</strong>, <strong>Review</strong>, <strong>Done</strong>, <strong>Blocked</strong>, <strong>Failed</strong>. Respectez la casse et les espaces.</li>
+            <li>Dans l’onglet <strong>Projects</strong> du fork, liez le tableau existant. Dans le tableau, choisissez <strong>Board</strong> et regroupez les cartes par <strong>Status</strong>.</li>
+            <li>Relevez le numéro final de l’URL du projet. Remplacez <code>1</code> par votre numéro pour obtenir son identifiant et l’exporter.</li>
+          </ol>
+          <pre><code>export PENGUIN__GITHUB__PROJECT_ID="$(GH_TOKEN="$PENGUIN__GITHUB__TOKEN" \
+  gh project view 1 --owner "$OWNER" --format json --jq .id)"</code></pre>
+        </details>
+        <p>Pour un projet d’organisation, renseignez le propriétaire de l’organisation et ajoutez <code>--organization</code> au script. L’organisation doit autoriser votre compte et le jeton à modifier le projet. Si votre réseau refuse l’API Projects, le Kanban connecté nécessite un accès approuvé à <code>api.github.com/graphql</code>. La Factory utilise le MCP GitHub pour les issues, les commentaires, les branches et les PR.</p>
+        <p><a href="https://docs.github.com/en/issues/planning-and-tracking-with-projects/automating-your-project/using-the-api-to-manage-projects">Autorisations de l’API Projects</a> · <a href="https://cli.github.com/manual/gh_project_view">Options de gh project view</a></p>
+      </section>
+
+      <section class="panel tour__step" id="lancer">
+        <h2>5. Lancer la Factory en une commande</h2>
+        <p>Depuis le dossier cloné, choisissez une commande. Elle prépare les modèles, vérifie leurs empreintes et installe ou construit les composants de votre mode. Les URL restent sur votre machine. Au premier lancement, le téléchargement et la construction prennent quelques minutes.</p>
+        <div class="tour__modes">
+          <article>
+            <h3>SlimFaaS natif</h3>
+            <p>Le parcours complet jusqu’à la PR. Avec les variables GitHub, la commande installe aussi le SDK Copilot et le vérificateur Docker.</p>
+            <pre><code>./scripts/workshop.sh native</code></pre>
+            <p><a href="http://127.0.0.1:8420/function/api/">Console Factory</a> · <a href="http://127.0.0.1:8420/">SlimFaaS</a></p>
+          </article>
+          <article>
+            <h3>Kubernetes avec Kind</h3>
+            <p>Les fonctions tournent dans des pods. Gardez le terminal ouvert pour le port-forward. L’exercice de génération automatique de la PR se fait en mode natif.</p>
+            <pre><code>./scripts/workshop.sh kind</code></pre>
+            <p><a href="http://127.0.0.1:8424/function/api/">Console Factory</a> · <a href="http://127.0.0.1:8424/">SlimFaaS</a></p>
+          </article>
+          <article>
+            <h3>Docker Compose</h3>
+            <p>SlimFaaS pilote les conteneurs via le socket de votre moteur Docker local. L’exercice de génération automatique de la PR se fait en mode natif.</p>
+            <pre><code>./scripts/workshop.sh docker</code></pre>
+            <p><a href="http://127.0.0.1:8426/function/api/">Console Factory</a> · <a href="http://127.0.0.1:8426/">SlimFaaS</a></p>
+          </article>
+        </div>
+        <p>Si la console tarde à s’ouvrir, vérifiez la réponse <code>READY</code> de SlimFaaS et l’état de l’API. Adaptez le port à votre mode.</p>
+        <pre><code>BASE=http://127.0.0.1:8420
+curl -fsS "$BASE/ready"
+curl -fsS "$BASE/function/api/health"</code></pre>
+        <details>
+          <summary>Résoudre un problème de démarrage</summary>
+          <ul>
+            <li>Si <code>docker info</code> échoue, démarrez le moteur Docker et vérifiez le contexte actif avec <code>docker context show</code>.</li>
+            <li>Si votre moteur Docker local utilise un chemin de socket différent, renseignez <code>PENGUIN_DOCKER_SOCKET</code> avec le chemin du socket sur la machine du moteur avant de lancer le mode Docker.</li>
+            <li>Si une carte GitHub reste bloquée, vérifiez les scopes du jeton, les onze statuts et l’accès à l’API Projects. L’activité de la carte donne le détail de la dernière étape.</li>
+          </ul>
+        </details>
+        <details>
+          <summary>Arrêter ou relancer votre environnement</summary>
+          <ul>
+            <li><strong>Natif</strong> Ctrl+C arrête SlimFaaS. <code>./scripts/native.sh stop-db</code> arrête PostgreSQL.</li>
+            <li><strong>Kind</strong> Ctrl+C arrête le port-forward. Rouvrez-le avec <code>PENGUIN_FORWARD_PORT=8424 ./scripts/kubernetes.sh forward</code>. Pour arrêter le cluster local, <code>kind delete cluster --name penguin-workshop</code> supprime le cluster et ses données.</li>
+            <li><strong>Docker</strong> <code>./scripts/workshop.sh stop-docker</code> arrête les conteneurs de l’atelier en conservant les volumes.</li>
+          </ul>
+        </details>
+      </section>
+
+      <section class="panel tour__step" id="exercice">
+        <h2>6. Faire le premier exercice</h2>
+        <ol>
+          <li>Ouvrez <strong>Knowledge Base</strong> et téléversez <code>workshop/fixtures/calculator-engineering.md</code>. Une fois l’indexation terminée, utilisez <strong>Hybrid search</strong> pour retrouver un passage sur les décimales.</li>
+          <li>Ouvrez <strong>Software Factory → New need</strong>. Donnez le titre « Addition décimale » et précisez dans <strong>Brief</strong> que <code>1.20 + 2.3</code> doit donner <code>"3.50"</code> et qu’un opérande invalide doit renvoyer HTTP 422 avec <code>detail.code=invalid_decimal</code>. Cliquez sur <strong>Create GitHub card</strong>.</li>
+          <li>Attendez que la carte passe à <strong>To Review</strong>. Lisez la spécification dans la console ou sur l’issue GitHub. En mode natif, cliquez sur <strong>Approve specification</strong> pour autoriser l’étape de développement.</li>
+          <li>Suivez <strong>Activité de la carte</strong> et les commentaires de l’issue. Lorsque la PR est en <strong>Review</strong>, examinez son diff et le check <code>verify</code>. La revue et la fusion se font sur GitHub.</li>
+        </ol>
+      </section>
+
+      <section class="panel tour__step" id="logs">
+        <h2>7. Suivre les logs en temps réel</h2>
+        <ol>
+          <li>Ouvrez le tableau de bord SlimFaaS à la racine du port de votre mode. Sélectionnez <strong>Live Stream → Traffic</strong>.</li>
+          <li>Dans la carte réseau, cliquez sur une instance active, par exemple un réplica <code>api</code> ou <code>llm</code>, puis ouvrez <strong>Logs</strong>. La vue affiche les dernières lignes et suit les nouvelles sorties.</li>
+          <li>Dans un autre terminal, faites un appel pendant que le panneau reste ouvert. Avec une fonction à zéro réplica, réveillez-la depuis le tableau de bord et sélectionnez l’instance quand elle apparaît.</li>
+        </ol>
+        <pre><code>curl -fsS http://127.0.0.1:8420/function/api/health</code></pre>
+        <p>Sur Kubernetes vous pouvez aussi suivre les sorties du pod API directement. La commande cible le kubeconfig dédié à l’atelier.</p>
+        <pre><code>kubectl --kubeconfig .local/kind.kubeconfig -n penguin-factory \
+  logs -f deployment/api --tail=80</code></pre>
+        <p>La vue <strong>Logs</strong> suit stdout et stderr. Pour suivre un appel entre plusieurs services, ouvrez le <a href="../workshop/index.html#observability">chapitre OpenTelemetry et Jaeger</a>. Gardez le tableau SlimFaaS accessible uniquement depuis votre machine et évitez d’écrire des secrets dans les sorties.</p>
+        <p><a href="https://slimfaas.dev/user-interface#instance-logs">Documentation de la visionneuse SlimFaaS</a></p>
+      </section>
+    </main>
+  </div>
+  <script type="module" src="/src/guided-tour/main.ts"></script>
+</body>
+</html>

@@ -87,15 +87,20 @@ This file records the tested scope as of 11 December 2026.
   proposal. GitHub accepted the reads and rejected both the issue update and
   the specification reply with HTTP 403. The
   [recorded result](docs/evidence/live-github-summary.json) includes a Jaeger
-  trace ID for both denied requests. The remote card remains in `Specification`.
-  No pull request was created.
+  trace ID for both denied requests.
+- GitHub's official MCP server accepted the same repository credential through
+  HTTP POST. Direct MCP tool calls published the clarified, ready specification
+  as [an issue comment](https://github.com/SlimPlanet/PenguinCalculator/issues/10#issuecomment-7622202372),
+  verified its exact body, and moved the card to `To Review`. The user then
+  authorized development, which queued the SDK worker.
 
 ## Open qualifications
 
 - The [subsequent CI run](https://github.com/SlimPlanet/PenguinFactory/actions/runs/48789398919)
   intermittently failed to reawaken embeddings on Kind even though its two
   native jobs passed. The test now waits for both replica counters to reach
-  zero and bounds each wake-up request.
+  zero and bounds each wake-up request. The revised test passed on both local
+  deployments and in the [updated CI matrix](https://github.com/SlimPlanet/PenguinFactory/actions/runs/48792771862).
 - Earlier CI deployments exposed unreliable idle transitions with the
   queue-metric profile.
   The default deployments use the native wake/idle policy. Autoscaling remains

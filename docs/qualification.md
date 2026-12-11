@@ -38,6 +38,9 @@ by the upstream project as release artifacts version 1.0.124.
 the assets before any code task starts. The Factory SDK session uses the shared
 Qwen endpoint and the SDK's allow-all permission mode for the workspace tools.
 The SDK process receives no GitHub credentials.
+The native profile now allocates 8,192 tokens per llama.cpp slot. The earlier
+reference model benchmarks used 4,096 tokens per slot. The campaign hit that
+limit while editing source and resumed on the larger profile.
 
 ## Reference ingestion run
 

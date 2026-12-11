@@ -85,6 +85,45 @@ async def test_specification_reply_reconciles_and_revalidates_exact_content() ->
         assert not await github.specification_matches(issue, specification)
 
 
+async def test_mcp_specification_uses_only_posts_and_reconciles_the_comment() -> None:
+    settings = load_settings().github.model_copy(update={"token": SecretStr("test"), "mcp_enabled": True})
+    issue = Issue.model_validate({
+        "id": "issue", "number": 1, "title": "Addition", "body": "Original brief", "url": "https://example.com",
+        "repository": {"nameWithOwner": settings.repository},
+    })
+    specification = proposal()
+    comments: list[dict[str, str]] = []
+
+    def handle(request: httpx.Request) -> httpx.Response:
+        assert request.method == "POST" and request.url.host == "api.githubcopilot.com"
+        payload = json.loads(request.content)
+        method = payload["method"]
+        if method == "initialize":
+            data = {"id": 1, "result": {"protocolVersion": "2025-03-26"}}
+            return httpx.Response(200, headers={"MCP-Session-Id": "test"}, json=data)
+        assert request.headers["MCP-Session-Id"] == "test"
+        if method == "notifications/initialized":
+            return httpx.Response(202)
+        assert method == "tools/call"
+        name, arguments = payload["params"]["name"], payload["params"]["arguments"]
+        assert arguments["issue_number"] == issue.number
+        if name == "add_issue_comment":
+            comments.append({"body": arguments["body"]})
+            data = {"id": 7}
+        else:
+            assert name == "issue_read" and arguments["method"] == "get_comments"
+            data = comments
+        encoded = json.dumps({"id": 2, "result": {"content": [{"type": "text", "text": json.dumps(data)}]}})
+        return httpx.Response(200, headers={"Content-Type": "text/event-stream"}, text=f"data: {encoded}\n\n")
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handle)) as client:
+        github = GitHub(client, settings)
+        await github.publish_specification(issue, specification)
+        await github.publish_specification(issue, specification)
+        assert comments == [{"body": specification.issue_body(issue.brief)}]
+        assert await github.specification_matches(issue, specification)
+
+
 @pytest.mark.parametrize(("status", "conclusion", "expected"), [
     ("completed", "success", "passed"),
     ("completed", "cancelled", "failed"),

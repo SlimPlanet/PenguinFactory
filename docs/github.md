@@ -34,6 +34,17 @@ If the API rejects editing the issue with HTTP 403 or 405, the Factory publishes
 the specification as an issue comment. Both the issue-body and comment paths
 require the exact stored specification before a human can move the card to Ready.
 
+Set `PENGUIN__GITHUB__MCP_ENABLED=true` to send issue creation, specification
+comments and pull request creation to GitHub's official MCP server. The Factory
+calls those tools directly with HTTP POST using the configured GitHub credential.
+GitHub Projects continues to use GraphQL over POST, and Git publishes branches.
+The code-generation SDK runs under its own configuration.
+
+After diagnosing a failed coding attempt, use the same campaign settings and
+run `PYTHONPATH=src uv run --locked python scripts/retry-development.py ISSUE_NUMBER`.
+The command requires the exact reviewed specification and checks that no
+branch or pull request exists before requeuing the same issue.
+
 ## Native developer
 
 ```sh

@@ -187,7 +187,7 @@ functions:
 
   llm:
     workingDirectory: "${PENGUIN_ROOT}"
-    command: ["${PENGUIN_LLAMA}", "--model", "models/Qwen3-4B-Q4_K_M.gguf", "--host", "127.0.0.1", "--port", "{port}", "--alias", "qwen3-4b", "--parallel", "2", "--ctx-size", "8192", "--threads", "6", "--n-gpu-layers", "0", "--jinja", "--reasoning-budget", "0", "--chat-template-kwargs", '{"enable_thinking":false}', "--metrics"]
+    command: ["${PENGUIN_LLAMA}", "--model", "models/Qwen3-4B-Q4_K_M.gguf", "--host", "127.0.0.1", "--port", "{port}", "--alias", "qwen3-4b", "--parallel", "2", "--ctx-size", "16384", "--threads", "6", "--n-gpu-layers", "0", "--jinja", "--reasoning-budget", "0", "--chat-template-kwargs", '{"enable_thinking":false}', "--metrics"]
     annotations:
       SlimFaas/Function: "true"
       SlimFaas/DefaultVisibility: "Public"

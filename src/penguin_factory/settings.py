@@ -54,6 +54,7 @@ class GitHubSettings(StrictSettingsModel):
     default_branch: Annotated[str, Field(pattern=r"^[A-Za-z0-9_][A-Za-z0-9._/-]*$")]
     project_id: str | None
     token: SecretStr | None = None
+    mcp_enabled: bool = False
     campaign: Annotated[str, Field(pattern=r"^[A-Za-z0-9_-]{1,48}$")]
     api_url: str
     request_timeout: Positive

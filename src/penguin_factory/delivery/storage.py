@@ -5,7 +5,7 @@ from uuid import UUID
 from psycopg.types.json import Jsonb
 from pydantic import BaseModel
 
-from ..database import Database
+from ..database import Connection, Database
 from ..gateway import stage
 from ..telemetry import trace_id
 from .domain import TRANSITIONS, Specification, State
@@ -83,16 +83,40 @@ class Ledger:
             row = await cursor.fetchone()
             if row is None:
                 raise ConcurrentUpdate(card.item_id)
-            await conn.execute(
-                "INSERT INTO card_events (item_id, state, trace_id) VALUES (%s, %s, %s)",
-                (card.item_id, state, trace_id()),
-            )
-            await stage(conn, f"event:{card.item_id}:{state}", "penguin-activity", "card",
-                        {"item_id": card.item_id, "state": state, "trace_id": trace_id()})
+            await self._record_state(conn, card.item_id, state)
             if state == State.QUEUED:
                 await stage(conn, f"developer:{card.item_id}", "developer", "work",
                             {"item_id": card.item_id})
             return Card.model_validate(row)
+
+    async def retry_development(self, card: Card) -> Card:
+        if card.state != State.FAILED or card.spec is None or card.reviewed_hash != card.spec.fingerprint():
+            raise ValueError("Only failed development with an intact approval can be retried")
+        async with self.db.connection() as conn:
+            cursor = await conn.execute(
+                """UPDATE cards SET state = %s, detail = %s, changed_at = now()
+                   WHERE item_id = %s AND state = %s AND reviewed_hash = %s
+                     AND NOT publish_attempted AND head_sha IS NULL AND pull_number IS NULL
+                   RETURNING *""",
+                (State.READY, "Retry approved development before any publication", card.item_id,
+                 State.FAILED, card.reviewed_hash),
+            )
+            row = await cursor.fetchone()
+            if row is None:
+                raise ConcurrentUpdate(card.item_id)
+            await conn.execute("DELETE FROM outbox WHERE key = %s", (f"developer:{card.item_id}",))
+            await self._record_state(conn, card.item_id, State.READY)
+            return Card.model_validate(row)
+
+    async def _record_state(self, conn: Connection, item_id: str, state: State) -> None:
+        current_trace = trace_id()
+        event = await (await conn.execute(
+            "INSERT INTO card_events (item_id, state, trace_id) VALUES (%s, %s, %s) RETURNING id",
+            (item_id, state, current_trace),
+        )).fetchone()
+        assert event is not None
+        await stage(conn, f"event:{item_id}:{event['id']}", "penguin-activity", "card",
+                    {"item_id": item_id, "state": state, "trace_id": current_trace})
 
     async def create_need(self, github: GitHub, key: UUID, title: str, body: str) -> int:
         async with self.lock(f"issue:{key}") as locked:

@@ -1,4 +1,5 @@
 from typing import Any
+from urllib.parse import urlsplit
 from uuid import UUID
 
 import httpx
@@ -6,6 +7,7 @@ from pydantic import BaseModel, Field
 
 from ..settings import GitHubSettings
 from .domain import Check, Specification, State
+from .github_mcp import GitHubMCP
 
 
 class IssueRepository(BaseModel):
@@ -50,6 +52,22 @@ class GitHub:
     def __init__(self, http: httpx.AsyncClient, settings: GitHubSettings):
         self.http = http
         self.settings = settings
+        self.mcp = (GitHubMCP(http, settings.token, settings.request_timeout)
+                    if settings.mcp_enabled and settings.token is not None else None)
+
+    def _repository_arguments(self) -> dict[str, str]:
+        owner, repository = self.settings.repository.split("/", 1)
+        return {"owner": owner, "repo": repository}
+
+    def _mcp_resource_number(self, result: dict[str, Any], kind: str) -> int:
+        url = result.get("url")
+        if not isinstance(url, str):
+            raise RuntimeError(f"GitHub MCP returned no {kind} URL")
+        path = urlsplit(url).path.rstrip("/")
+        prefix = f"/{self.settings.repository}/{kind}/"
+        if not path.startswith(prefix) or not path[len(prefix):].isdigit():
+            raise RuntimeError(f"GitHub MCP returned an unexpected {kind} URL")
+        return int(path[len(prefix):])
 
     @property
     def configured(self) -> bool:
@@ -64,6 +82,18 @@ class GitHub:
         if self.settings.project_id is None:
             raise ValueError("Configure a workshop GitHub Project first")
         return self.settings.project_id
+
+    def feature_branch(self, issue_number: int) -> str:
+        return f"penguin/{self.settings.campaign}/issue-{issue_number}"
+
+    async def branch_exists(self, branch: str) -> bool:
+        try:
+            await self.request("GET", f"{self.repo}/git/ref/heads/{branch}")
+        except httpx.HTTPStatusError as error:
+            if error.response.status_code != 404:
+                raise
+            return False
+        return True
 
     async def request(self, method: str, path: str, **kwargs: Any) -> Any:
         if self.settings.token is None:
@@ -165,9 +195,15 @@ class GitHub:
         raise RuntimeError("Issue reconciliation exceeded the workshop repository budget")
 
     async def create_issue(self, title: str, body: str, key: UUID) -> dict[str, Any]:
+        marked = f"{body}\n\n<!-- penguin-request:{key} -->"
+        if self.mcp is not None:
+            result = await self.mcp.call("issue_write", {
+                **self._repository_arguments(), "method": "create", "title": title, "body": marked,
+            })
+            return await self.issue(self._mcp_resource_number(result, "issues"))
         return dict(await self.request(
             "POST", f"{self.repo}/issues",
-            json={"title": title, "body": f"{body}\n\n<!-- penguin-request:{key} -->"},
+            json={"title": title, "body": marked},
         ))
 
     async def specification_matches(self, issue: Issue, specification: Specification) -> bool:
@@ -175,9 +211,16 @@ class GitHub:
         if issue.body.strip() == body:
             return True
         for page in range(1, 21):
-            comments = await self.request(
-                "GET", f"{self.repo}/issues/{issue.number}/comments", params={"per_page": 100, "page": page},
-            )
+            if self.mcp is not None:
+                comments = await self.mcp.call("issue_read", {
+                    **self._repository_arguments(), "method": "get_comments", "issue_number": issue.number,
+                    "perPage": 100, "page": page,
+                })
+            else:
+                comments = await self.request(
+                    "GET", f"{self.repo}/issues/{issue.number}/comments",
+                    params={"per_page": 100, "page": page},
+                )
             if any((comment.get("body") or "").strip() == body for comment in comments):
                 return True
             if len(comments) < 100:
@@ -188,6 +231,11 @@ class GitHub:
         if await self.specification_matches(issue, specification):
             return
         body = specification.issue_body(issue.brief).strip()
+        if self.mcp is not None:
+            await self.mcp.call("add_issue_comment", {
+                **self._repository_arguments(), "issue_number": issue.number, "body": body,
+            })
+            return
         path = f"{self.repo}/issues/{issue.number}"
         try:
             await self.request("PATCH", path, json={"body": body})
@@ -207,10 +255,17 @@ class GitHub:
         return Pull.model_validate(await self.request("GET", f"{self.repo}/pulls/{number}"))
 
     async def open_pull(self, title: str, branch: str, issue: int) -> Pull:
+        body = f"Closes #{issue}.\n\nReview the acceptance evidence before merging."
+        if self.mcp is not None:
+            result = await self.mcp.call("create_pull_request", {
+                **self._repository_arguments(), "title": title, "head": branch,
+                "base": self.settings.default_branch, "body": body,
+            })
+            return await self.pull(self._mcp_resource_number(result, "pull"))
         return Pull.model_validate(await self.request(
             "POST", f"{self.repo}/pulls",
             json={"title": title, "head": branch, "base": self.settings.default_branch,
-                  "body": f"Closes #{issue}.\n\nReview the acceptance evidence before merging."},
+                  "body": body},
         ))
 
     async def checks(self, sha: str) -> list[Check]:

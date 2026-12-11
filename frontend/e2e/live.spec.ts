@@ -24,15 +24,18 @@ test("the approved feature creates a real PR with successful CI @github", async 
     await page.screenshot({ path: info.outputPath("github-issue.png"), fullPage: true });
   }
   const readBoard = async () => {
-    const response = await request.get("api/board");
+    const response = await request.get("api/board", { timeout: 8000 }).catch(() => undefined);
+    if (!response || [502, 503, 504].includes(response.status())) return undefined;
     expect(response.ok()).toBe(true);
     const cards = await response.json() as { content: { title: string; url: string; number: number }; status: string;
       execution: { pull_number: number | null; head_sha: string | null } | null }[];
     return cards.find(item => resumeIssue === undefined
       ? item.content.title === title : item.content.number === Number(resumeIssue));
   };
-  await expect.poll(async () => (await readBoard())?.status, { timeout: 480_000, intervals: [15000] })
-    .toBe("To Review");
+  const specificationStates = resumeIssue === undefined ? ["To Review"]
+    : ["To Review", "Ready", "Queued", "Coding", "Testing", "Review"];
+  await expect.poll(async () => specificationStates.includes((await readBoard())?.status ?? ""),
+    { timeout: 480_000, intervals: [15000] }).toBe(true);
   await page.getByRole("button", { name: "Refresh board" }).click();
   const specified = await readBoard();
   expect(specified).toBeDefined();

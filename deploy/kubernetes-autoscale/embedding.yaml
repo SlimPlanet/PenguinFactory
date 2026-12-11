@@ -1,0 +1,8 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: embedding}
+spec:
+  template:
+    metadata:
+      annotations:
+        SlimFaas/Scale: '{"ReplicaMax":3,"Triggers":[{"MetricType":"Value","MetricName":"embedding_queue","Query":"max(slimfaas_function_queue_ready_items{function=\"embedding\"}) or vector(0)","Threshold":4}],"Behavior":{"ScaleDown":{"StabilizationWindowSeconds":0,"Policies":[{"Type":"Pods","Value":3,"PeriodSeconds":2}]}}}'

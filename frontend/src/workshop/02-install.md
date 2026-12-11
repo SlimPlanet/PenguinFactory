@@ -8,7 +8,7 @@ Fork [PenguinFactory](https://github.com/SlimPlanet/PenguinFactory) and [Penguin
 
 ```sh
 ./scripts/preflight.sh
-uv sync --locked --group embeddings
+uv sync --locked --group embeddings --group code
 npm --prefix frontend ci
 npm --prefix frontend run build
 uv run --locked python scripts/prepare-models.py

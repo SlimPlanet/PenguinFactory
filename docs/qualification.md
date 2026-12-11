@@ -35,3 +35,26 @@ by the upstream project as release artifacts version 1.0.124.
 the assets before any code task starts. The Factory SDK session uses the shared
 Qwen endpoint and the SDK's allow-all permission mode for the workspace tools.
 The SDK process receives no GitHub credentials.
+
+## Reference ingestion run
+
+On 11 December 2026 on an Apple Silicon workstation with 48 GiB of RAM, the
+native stack indexed 2,432 fragments from a 1,804,000-byte Markdown document
+in 37.7 seconds. SlimFaaS reported three ready embedding replicas at peak.
+The 64.5 fragments per second includes HTTP upload, parsing, queued delivery,
+embedding and persistence. See [the recorded result](evidence/native-ingestion-summary.json).
+
+```sh
+uv run --locked python scripts/qualify-ingestion.py \
+  --gateway http://127.0.0.1:8420 --generate \
+  --fixture .local/evidence/large-rules.md --output .local/evidence/ingestion.json
+```
+
+## Scaling profiles
+
+The default configuration couples HTTP wake-up with idle scale-to-zero. The
+optional queue-metric profile is available through
+`scripts/native.sh up -f deploy/local/autoscale.local.yaml` and
+`kubectl apply -k deploy/kubernetes-autoscale`. The 2,432-fragment benchmark
+used the native queue-metric profile. Validate idle behavior independently
+when enabling metrics-based scaling in a different environment.

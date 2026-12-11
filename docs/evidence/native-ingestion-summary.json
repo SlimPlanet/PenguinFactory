@@ -1,0 +1,8 @@
+{
+  "fixture_bytes": 1804000,
+  "document_id": "fd90329b-e3ce-5084-bf27-cc153cfe4740",
+  "seconds": 37.69893887500075,
+  "fragments": 2432,
+  "peak_ready_replicas": 3,
+  "fragments_per_second_end_to_end": 64.51109958462861
+}

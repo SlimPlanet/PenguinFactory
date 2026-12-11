@@ -74,8 +74,6 @@ functions:
       SlimFaas/NumberParallelRequestPerPod: "2"
       SlimFaas/Configuration: >-
         {"DefaultAsync":{"HttpTimeout":90,"TimeoutRetries":[2,5,15],"HttpStatusRetries":[500,502,503,504],"DeadLetterQueue":{"Enabled":true,"MaxLength":100,"MaxAgeSeconds":86400}}}
-      SlimFaas/Scale: >-
-        {"ReplicaMax":3,"Triggers":[{"MetricType":"Value","MetricName":"embedding_queue","Query":"max(slimfaas_function_queue_ready_items{function=\"embedding\"}) or vector(0)","Threshold":4}],"Behavior":{"ScaleDown":{"StabilizationWindowSeconds":0}}}
     health:
       path: /health
       periodSeconds: 1
@@ -189,7 +187,7 @@ functions:
 
   llm:
     workingDirectory: "${PENGUIN_ROOT}"
-    command: ["${PENGUIN_LLAMA}", "--model", "models/Qwen3-4B-Q4_K_M.gguf", "--host", "127.0.0.1", "--port", "{port}", "--alias", "qwen3-4b", "--parallel", "2", "--ctx-size", "8192", "--threads", "6", "--n-gpu-layers", "0", "--jinja", "--reasoning-budget", "0", "--metrics"]
+    command: ["${PENGUIN_LLAMA}", "--model", "models/Qwen3-4B-Q4_K_M.gguf", "--host", "127.0.0.1", "--port", "{port}", "--alias", "qwen3-4b", "--parallel", "2", "--ctx-size", "8192", "--threads", "6", "--n-gpu-layers", "0", "--jinja", "--reasoning-budget", "0", "--chat-template-kwargs", '{"enable_thinking":false}', "--metrics"]
     annotations:
       SlimFaas/Function: "true"
       SlimFaas/DefaultVisibility: "Public"

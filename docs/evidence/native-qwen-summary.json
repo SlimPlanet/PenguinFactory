@@ -1,0 +1,21 @@
+{
+  "platform": "macOS-26.7.3-arm64-arm-64bit-Mach-O",
+  "model": "Qwen3-4B Q4_K_M",
+  "sha256": "7485fe6f11af29433bc51cab58009521f205840f5b4ae3a32fa7f92e8534fdf5",
+  "native_profile": "6 threads; 2 slots; Qwen thinking disabled",
+  "cold_request_seconds": 3.6164235830001417,
+  "warm_first_text_seconds": 0.11598854200201458,
+  "generation_tokens_per_second": 63.7531478116732,
+  "structured_trials": {
+    "passed": 2,
+    "total": 2
+  },
+  "tool_trials": {
+    "passed": 3,
+    "total": 3
+  },
+  "peak_rss_mib": 6116.34375,
+  "peak_cpu_percent": 594.5,
+  "zero_requested_replicas_seconds": 46.12429520799924,
+  "final_processes": []
+}

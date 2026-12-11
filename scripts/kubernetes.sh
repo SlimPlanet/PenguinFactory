@@ -12,6 +12,7 @@ kube() { kubectl --kubeconfig "$config" --context "kind-$cluster" "$@"; }
 case "${1:-up}" in
   up)
     uv run --locked python scripts/prepare-models.py --verify-only
+    ./scripts/install-llama-linux.sh
     if ! kind get clusters | grep -Fxq "$cluster"; then
       kind create cluster --name "$cluster" --kubeconfig "$config" --image "$node_image" --wait 120s
     fi

@@ -1,3 +1,5 @@
 **
 !models/
 !models/Qwen3-4B-Q4_K_M.gguf
+!models/runtime/
+!models/runtime/*.tar.gz

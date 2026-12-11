@@ -100,6 +100,7 @@ def main() -> None:
         report["before"] = deployment(gateway, "llm")
         prompt = {"messages": [{"role": "user", "content": "What is 4 + 8? Give only the integer."}]}
         report["first"] = model_request(gateway, prompt)
+        report["short_answer_valid"] = report["first"]["message"]["content"].strip() == "12"
         report["while_active"] = deployment(gateway, "llm")
         report["stream"] = streaming(gateway)
         schema = {
@@ -137,7 +138,7 @@ def main() -> None:
         start = time.monotonic()
         while time.monotonic() - start < 100:
             report["after"] = deployment(gateway, "llm")
-            if report["after"]["NumberRequested"] == 0:
+            if report["after"]["NumberRequested"] == report["after"]["NumberReady"] == 0:
                 break
             time.sleep(2)
         report["idle_observation_seconds"] = time.monotonic() - start
@@ -153,10 +154,13 @@ def main() -> None:
         args.output.write_text(json.dumps(report, indent=2) + "\n")
 
     assert "error" not in report, report.get("error")
+    assert report["short_answer_valid"], "Plain chat did not follow the short-answer instruction"
     assert report["structured_valid"] == 2, "Structured outputs did not all satisfy the acceptance example"
     assert report["tool_calls_valid"] == 3, "Tool calls did not all satisfy the acceptance example"
     assert report["stream"]["first_text_seconds"] is not None, "No streamed text"
-    assert report["after"]["NumberRequested"] == 0, "Inference did not return to zero"
+    assert report["after"]["NumberRequested"] == report["after"]["NumberReady"] == 0, (
+        "Inference did not return to zero"
+    )
 
 
 if __name__ == "__main__":

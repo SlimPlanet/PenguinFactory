@@ -32,7 +32,7 @@ class TaskStorage(Storage[list[ModelMessage]]):
             )).fetchone()
         if row is None:
             return None
-        task = TASK.validate_python(row["payload"])
+        task = TASK.validate_python(row["payload"], by_name=True)
         if history_length is not None and "history" in task:
             task["history"] = task["history"][-history_length:] if history_length else []
         return task
@@ -59,7 +59,7 @@ class TaskStorage(Storage[list[ModelMessage]]):
             )).fetchone()
             if row is None:
                 raise KeyError(task_id)
-            task = TASK.validate_python(row["payload"])
+            task = TASK.validate_python(row["payload"], by_name=True)
             task["status"] = {"state": state, "timestamp": datetime.now(UTC).isoformat()}
             if new_artifacts:
                 task["artifacts"] = [*task.get("artifacts", []), *new_artifacts]

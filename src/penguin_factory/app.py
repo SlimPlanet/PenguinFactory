@@ -19,6 +19,7 @@ from psycopg.types.json import Jsonb
 from pydantic import BaseModel, Field
 from pydantic_ai.ui.ag_ui import AGUIAdapter
 from pydantic_ai.usage import UsageLimits
+from starlette.middleware.base import RequestResponseEndpoint
 
 from . import telemetry
 from .agents.a2a import A2ASpecifier, TaskStorage
@@ -319,6 +320,27 @@ def create_app(settings: AppSettings, path: str) -> FastAPI:
 
     elif settings.role == "po":
         assert a2a is not None
+
+        @app.middleware("http")
+        async def a2a_transport(request: Request, call_next: RequestResponseEndpoint) -> Response:
+            # SlimFaaS normalizes the trailing slash before forwarding to the mounted SDK.
+            if request.scope["path"] == "/a2a":
+                request.scope["path"] = "/a2a/"
+                request.scope["raw_path"] = b"/a2a/"
+            if request.method == "POST" and request.scope["path"] == "/a2a/":
+                content = await request.body()
+                if len(content) > 65536:
+                    return Response("A2A payload exceeded 64 KiB", status_code=413)
+                try:
+                    data: dict[str, Any] = await request.json()
+                    message: dict[str, Any] = data.get("params", {}).get("message", {})
+                    parts: list[dict[str, Any]] = message.get("parts", [])
+                    if any(not isinstance(part.get("text"), str) for part in parts):
+                        return Response("This agent accepts text parts", status_code=422)
+                except (AttributeError, TypeError, ValueError):
+                    return Response("Malformed A2A message", status_code=400)
+            return await call_next(request)
+
         app.mount("/a2a", a2a)
 
     elif settings.role == "manager":

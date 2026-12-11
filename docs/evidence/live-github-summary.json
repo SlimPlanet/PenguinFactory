@@ -3,7 +3,7 @@
   "issue": "https://github.com/SlimPlanet/PenguinCalculator/issues/10",
   "issue_created_by_playwright": true,
   "issue_attached_to_project": true,
-  "project_status": "Specification",
+  "initial_project_status": "Specification",
   "a2a_task_id": "74cddcc0-92c7-4dea-9bd9-85bd2216810f",
   "proposal_examples": 4,
   "proposal_definition_of_ready": false,
@@ -21,6 +21,15 @@
     "task_id": "0f5c60bd-d23c-4b87-8054-15ab34a0066a",
     "definition_of_ready": true,
     "review_and_ready_transitions_verified": true
+  },
+  "coding_qualification": {
+    "started_after_human_approval": true,
+    "same_issue_requeued_without_a_branch_or_pull_request": true,
+    "context_tokens_per_slot_before_recovery": 4096,
+    "context_tokens_per_slot_after_recovery": 8192,
+    "independent_verification_passed_in_live_campaign": false,
+    "standalone_replay_with_extra_boundary_cases_completed": false,
+    "final_project_status": "Failed"
   },
   "comments_published": 1,
   "agent_pull_request": null,

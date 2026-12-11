@@ -93,6 +93,12 @@ This file records the tested scope as of 11 December 2026.
   as [an issue comment](https://github.com/SlimPlanet/PenguinCalculator/issues/10#issuecomment-7622202372),
   verified its exact body, and moved the card to `To Review`. The user then
   authorized development, which queued the SDK worker.
+- The first live coding attempt hit the model's 4,096-token slot limit. The
+  worker retried the same issue and approval after expanding each slot to
+  8,192 tokens. The subsequent candidates failed independent verification.
+  A final isolated replay also ended with an SDK worker error before all of
+  the boundary cases could be checked. The card remains in `Failed`.
+  No feature branch or pull request was published.
 
 ## Open qualifications
 

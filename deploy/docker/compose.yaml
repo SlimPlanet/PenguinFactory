@@ -129,9 +129,6 @@ services:
       <<: *function-labels
       app: llm
       SlimFaas/TimeoutSecondBeforeSetReplicasMin: "45"
-    command: [--model, /models/Qwen3-4B-Q4_K_M.gguf, --host, 0.0.0.0, --port, "8000",
-              --alias, qwen3-4b, --parallel, "2", --ctx-size, "8192", --threads, "6",
-              --n-gpu-layers, "0", --jinja, --reasoning-budget, "0", --chat-template-kwargs, '{"enable_thinking":false}', --metrics]
 
   tick:
     image: localhost/penguin-tick:0.1.0

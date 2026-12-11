@@ -157,6 +157,27 @@ async def test_mcp_publication_recognises_only_the_verified_commit() -> None:
             await github.publish_sources("feature", base, {path: "unexpected\n"}, "Commit")
 
 
+async def test_commit_metadata_recheck_requires_the_same_tree_and_parents() -> None:
+    settings = load_settings().github.model_copy(update={"token": SecretStr("test")})
+    identity = {"commit": {"tree": {"sha": "tree"}}, "parents": [{"sha": "base"}]}
+    copies = {
+        "original": identity,
+        "signed": identity,
+        "changed": {**identity, "commit": {"tree": {"sha": "different"}}},
+        "rebased": {**identity, "parents": [{"sha": "different"}]},
+    }
+
+    def handle(request: httpx.Request) -> httpx.Response:
+        assert request.method == "GET"
+        return httpx.Response(200, json=copies[request.url.path.rsplit("/", 1)[-1]])
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handle)) as client:
+        github = GitHub(client, settings)
+        assert await github.same_commit_content("original", "signed")
+        assert not await github.same_commit_content("original", "changed")
+        assert not await github.same_commit_content("original", "rebased")
+
+
 @pytest.mark.parametrize(("status", "conclusion", "expected"), [
     ("completed", "success", "passed"),
     ("completed", "cancelled", "failed"),

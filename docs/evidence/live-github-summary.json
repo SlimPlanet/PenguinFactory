@@ -27,11 +27,24 @@
     "same_issue_requeued_without_a_branch_or_pull_request": true,
     "context_tokens_per_slot_before_recovery": 4096,
     "context_tokens_per_slot_after_recovery": 8192,
-    "independent_verification_passed_in_live_campaign": false,
-    "standalone_replay_with_extra_boundary_cases_completed": false,
-    "final_project_status": "Failed"
+    "model": "Qwen3-4B via the native Copilot SDK",
+    "independent_verification_passed_in_live_campaign": true,
+    "approved_http_cases_passed": 4,
+    "http_cases_passed_on_the_signed_head": 8,
+    "final_project_status": "Review"
   },
-  "comments_published": 1,
-  "agent_pull_request": null,
-  "live_playwright_completed": false
+  "activity_comments_verified": true,
+  "qa_review_comment": "https://github.com/SlimPlanet/PenguinCalculator/issues/10#issuecomment-7623917415",
+  "agent_pull_request": "https://github.com/SlimPlanet/PenguinCalculator/pull/11",
+  "original_head": "c475779ac1323558dadbed1b01391db11c5db661",
+  "signed_head": "5ec5a045269686dc5b0d3e4a9f56e3c590232cdf",
+  "dco_signoff_authorized_by_author": true,
+  "commit_tree_unchanged_by_signoff": true,
+  "dco_check": "success",
+  "verify_actions_runs": [
+    "https://github.com/SlimPlanet/PenguinCalculator/actions/runs/48804110944",
+    "https://github.com/SlimPlanet/PenguinCalculator/actions/runs/48804118764"
+  ],
+  "live_playwright_completed": true,
+  "merged": false
 }

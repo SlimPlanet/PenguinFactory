@@ -1,3 +1,4 @@
+import asyncio
 import hashlib
 from collections.abc import Callable
 from typing import Any
@@ -308,6 +309,14 @@ class GitHub:
 
     async def pull(self, number: int) -> Pull:
         return Pull.model_validate(await self.request("GET", f"{self.repo}/pulls/{number}"))
+
+    async def same_commit_content(self, previous: str, current: str) -> bool:
+        before, after = await asyncio.gather(
+            self.request("GET", f"{self.repo}/commits/{previous}"),
+            self.request("GET", f"{self.repo}/commits/{current}"),
+        )
+        return (before["commit"]["tree"]["sha"] == after["commit"]["tree"]["sha"]
+                and [item["sha"] for item in before["parents"]] == [item["sha"] for item in after["parents"]])
 
     async def open_pull(self, title: str, branch: str, issue: int) -> Pull:
         body = f"Closes #{issue}.\n\nReview the acceptance evidence before merging."

@@ -82,6 +82,9 @@ pre { white-space: pre-wrap; overflow-wrap: anywhere; background: #edf3fa; borde
 .board__card { padding: .7rem; border-radius: .65rem; margin-bottom: .5rem; background: white; border: 1px solid var(--line); }
 .board__card a { display: block; margin-bottom: .3rem; }
 .board__card p { white-space: pre-wrap; }
+.board__activity ol { max-height: 13rem; overflow-y: auto; padding-inline-start: 1.15rem; }
+.board__activity li + li { margin-block-start: .55rem; }
+.board__activity li p { margin: .2rem 0 0; }
 table { width: 100%; text-align: left; border-collapse: collapse; }
 td, th { padding: .6rem .25rem; border-bottom: 1px solid var(--line); }
 .links a { text-decoration: none; }

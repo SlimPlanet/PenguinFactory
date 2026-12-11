@@ -141,13 +141,24 @@ class Coordination:
                     continue
                 head_sha = card.head_sha
                 pull = await self.github.pull(card.pull_number)
-                if card.state in {State.TESTING, State.REVIEW} and pull.head["sha"] != head_sha:
-                    card = await self.ledger.transition(
-                        card, State.FAILED,
-                        detail="Le commit de la PR a changé depuis la dernière vérification.",
-                    )
+                current = str(pull.head["sha"])
+                if card.state in {State.TESTING, State.REVIEW} and current != head_sha:
+                    if await self.github.same_commit_content(head_sha, current):
+                        head_sha = current
+                        card = await self.ledger.transition(
+                            card, State.TESTING, head=head_sha,
+                            detail="Le code est identique. Le QA vérifie la CI du nouveau commit.",
+                        )
+                        if remote.status != State.TESTING:
+                            await self.github.move(field, remote.id, State.TESTING)
+                            remote = remote.model_copy(update={"status": State.TESTING})
+                    else:
+                        card = await self.ledger.transition(
+                            card, State.FAILED, detail="Le code ou le parent du commit vérifié a changé.",
+                        )
                 if card.state == State.TESTING:
-                    result = verdict(await self.github.checks(head_sha), self.settings.checks)
+                    reports = await self.github.checks(head_sha)
+                    result = verdict(reports, self.settings.checks)
                     if result == "waiting":
                         continue
                     target = State.REVIEW if result == "passed" else State.FAILED
@@ -156,6 +167,9 @@ class Coordination:
                     detail = f"Le QA {outcome} sur le commit {head_sha[:8]} ({checks})."
                     if result == "passed":
                         detail += f" La PR #{card.pull_number} attend une revue humaine."
+                        if any(check.name == "DCO" and check.conclusion == "action_required"
+                               for check in reports):
+                            detail += " Le contrôle DCO attend le sign-off de l’auteur."
                     card = await self.ledger.transition(card, target, detail=detail)
                 if card.state == State.REVIEW and pull.merged_at:
                     card = await self.ledger.transition(card, State.DONE)

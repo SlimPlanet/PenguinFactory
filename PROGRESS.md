@@ -95,10 +95,22 @@ This file records the tested scope as of 11 December 2026.
   authorized development, which queued the SDK worker.
 - The first live coding attempt hit the model's 4,096-token slot limit. The
   worker retried the same issue and approval after expanding each slot to
-  8,192 tokens. The subsequent candidates failed independent verification.
-  A final isolated replay also ended with an SDK worker error before all of
-  the boundary cases could be checked. The card remains in `Failed`.
-  No feature branch or pull request was published.
+  8,192 tokens. Initial candidates failed static or independent HTTP checks.
+- The updated worker prepared a typed HTTP adapter for the empty Calculator
+  starter and used the local Qwen3-4B model through the Copilot SDK to generate
+  the arithmetic function. Ruff, Pyright and the four approved HTTP cases passed.
+- The developer persisted the verified sources, published the feature branch
+  via MCP, matched its Git tree changes to the verified files and opened
+  [PR #11](https://github.com/SlimPlanet/PenguinCalculator/pull/11).
+- The authorized DCO sign-off changed the commit message and preserved the Git
+  tree and parent. Both Calculator CI runs and DCO passed on signed commit
+  `5ec5a045`. An additional network-isolated replay passed eight HTTP cases.
+  The QA confirmed the new checks and moved the card to `Review`. The resumed
+  live Playwright test passed against the actual signed PR head.
+- The Factory records each transition and the agents' attempts in its timeline.
+  It publishes [matching comments on the issue](https://github.com/SlimPlanet/PenguinCalculator/issues/10#issuecomment-7623917415).
+  The [board capture](frontend/public/evidence/live-review-issue-10.png) shows the QA history.
+  PR #11 remains open for human review and merge.
 
 ## Open qualifications
 
@@ -117,7 +129,7 @@ This file records the tested scope as of 11 December 2026.
 - The first local model image build ran out of disk. After extending the
   dedicated Lima disk, the packed ARM64 inference image was loaded and tested on Kind.
   The explicit metrics-based scale profile can retain a replica on some environments.
-- The full isolated GitHub campaign, UI-only acceptance adapters, sustained
+- The remaining calculator features, UI-only acceptance adapters, sustained
   failure recovery and a timed clean-environment rehearsal remain open.
 
 No paid model provider was configured. The Apple Silicon reference

@@ -211,6 +211,14 @@ def create_app(settings: AppSettings, path: str) -> FastAPI:
                 raise HTTPException(409, str(error)) from error
             return {"issue": number}
 
+        @app.get("/api/board/{item_id}/pull")
+        async def board_pull(item_id: str) -> dict[str, str]:
+            card = await ledger.get(item_id)
+            if not github.configured or card is None or card.pull_number is None:
+                raise HTTPException(404, "No GitHub pull request for this card")
+            pull = await github.pull(card.pull_number)
+            return {"url": pull.html_url, "head_sha": str(pull.head["sha"])}
+
         @app.post("/api/board/{item_id}/approve")
         async def approve(item_id: str) -> dict[str, str]:
             if not github.configured:

@@ -1,0 +1,122 @@
+apiVersion: v1
+kind: ServiceAccount
+metadata: {name: slimfaas}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata: {name: slimfaas}
+rules:
+  - apiGroups: [""]
+    resources: [pods, endpoints, services]
+    verbs: [get, list, watch]
+  - apiGroups: [apps]
+    resources: [deployments, statefulsets, replicasets]
+    verbs: [get, list, watch]
+  - apiGroups: [apps]
+    resources: [deployments/scale, statefulsets/scale]
+    verbs: [get, patch, update]
+  - apiGroups: [batch]
+    resources: [jobs, cronjobs]
+    verbs: [get, list, watch, create, update, patch, delete]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata: {name: slimfaas}
+subjects:
+  - {kind: ServiceAccount, name: slimfaas}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: slimfaas}
+---
+apiVersion: v1
+kind: Service
+metadata: {name: slimfaas}
+spec:
+  clusterIP: None
+  publishNotReadyAddresses: true
+  selector: {app: slimfaas}
+  ports:
+    - {name: http, port: 5000}
+    - {name: raft, port: 3262}
+---
+apiVersion: v1
+kind: Service
+metadata: {name: slimfaas-http}
+spec:
+  selector: {app: slimfaas}
+  ports:
+    - {name: http, port: 5000}
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata: {name: slimfaas}
+spec:
+  serviceName: slimfaas
+  replicas: 1
+  selector:
+    matchLabels: {app: slimfaas}
+  volumeClaimTemplates:
+    - metadata: {name: slimdata}
+      spec:
+        accessModes: [ReadWriteOnce]
+        resources:
+          requests: {storage: 2Gi}
+  template:
+    metadata:
+      labels: {app: slimfaas}
+      annotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "5000"
+    spec:
+      serviceAccountName: slimfaas
+      containers:
+        - name: slimfaas
+          image: axaguildev/slimfaas:0.89.2
+          imagePullPolicy: IfNotPresent
+          env:
+            - {name: SlimFaas__BaseSlimDataUrl, value: "http://{pod_name}.slimfaas.{namespace}.svc:3262"}
+            - {name: SlimData__Directory, value: /database}
+            - {name: Data__DefaultVisibility, value: Public}
+            - {name: SlimFaas__DeadLetterQueue__EnableFront, value: "true"}
+            - {name: SlimFaas__DeadLetterQueue__DefaultVisibility, value: Public}
+            - {name: SlimFaas__Streams__EnableFront, value: "true"}
+            - {name: SlimFaas__Streams__DefaultVisibility, value: Public}
+          ports:
+            - {name: http, containerPort: 5000}
+            - {name: raft, containerPort: 3262}
+          startupProbe:
+            httpGet: {path: /health, port: http}
+            periodSeconds: 2
+            failureThreshold: 70
+          readinessProbe:
+            httpGet: {path: /ready, port: http}
+            periodSeconds: 2
+          resources:
+            requests: {cpu: 100m, memory: 128Mi}
+            limits: {cpu: "2", memory: 850Mi}
+          volumeMounts:
+            - {name: slimdata, mountPath: /database}
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: penguin-tick
+  annotations:
+    SlimFaas/Job: "true"
+    SlimFaas/DefaultVisibility: "Public"
+    SlimFaas/NumberParallelJob: "1"
+    SlimFaas/Schedules: '[{"Schedule":"* * * * *","Args":[]}]'
+spec:
+  schedule: "* * * * *"
+  suspend: true
+  jobTemplate:
+    spec:
+      backoffLimit: 0
+      ttlSecondsAfterFinished: 120
+      template:
+        spec:
+          automountServiceAccountToken: false
+          restartPolicy: Never
+          containers:
+            - name: tick
+              image: localhost/penguin-app:0.1.0
+              imagePullPolicy: IfNotPresent
+              command: ["/app/.venv/bin/python", "/app/scripts/tick.py", "http://slimfaas-http:5000", "manager", "penguin-qa"]

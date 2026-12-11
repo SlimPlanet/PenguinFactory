@@ -1,0 +1,41 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+mode="${1:-native}"
+mkdir -p .local/evidence
+gateway=http://127.0.0.1:8420
+
+case "$mode" in
+  native)
+    ./scripts/install-runtime.sh
+    ./scripts/native.sh db
+    ./scripts/native.sh up > .local/evidence/runtime.log 2>&1 &
+    ;;
+  kubernetes)
+    export PATH="$PATH:$(go env GOPATH)/bin"
+    ./scripts/kubernetes.sh up
+    ./scripts/kubernetes.sh forward > .local/evidence/runtime.log 2>&1 &
+    ;;
+  *) exit 2 ;;
+esac
+runtime_pid=$!
+trap 'kill -TERM "$runtime_pid" 2>/dev/null || true' EXIT
+
+for _ in $(seq 1 90); do
+  if curl -fsS --max-time 2 "$gateway/function/api/health"; then break; fi
+  sleep 2
+done
+curl -fsS "$gateway/ready"
+if [[ "$mode" == native ]]; then
+  uv run --locked pytest -m integration --junitxml=.local/evidence/postgres.xml
+fi
+curl -fsS -F 'file=@workshop/fixtures/calculator-engineering.md' \
+  "$gateway/function/api/api/documents"
+for _ in $(seq 1 45); do
+  curl -fsS -X POST "$gateway/function/manager/tick"
+  if curl -fsS "$gateway/function/api/api/documents" | jq -e 'any(.[]; .indexed > 0)'; then break; fi
+  sleep 2
+done
+curl -fsS "$gateway/function/api/api/documents" | jq -e 'any(.[]; .indexed > 0)'
+npm --prefix frontend run e2e -- --grep-invert @github
+uv run --locked python scripts/qualify.py --gateway "$gateway" --output .local/evidence/model.json

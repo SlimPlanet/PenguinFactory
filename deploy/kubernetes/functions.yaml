@@ -1,0 +1,437 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: api
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app: api}
+  template:
+    metadata:
+      labels: {app: api}
+      annotations:
+        SlimFaas/Function: "true"
+        SlimFaas/DefaultVisibility: "Public"
+        SlimFaas/MinActiveReplicas: "1"
+        SlimFaas/MinIdleReplicas: "1"
+        SlimFaas/TimeoutSecondBeforeSetReplicasMin: "15"
+        SlimFaas/NumberParallelRequest: "1"
+        SlimFaas/NumberParallelRequestPerPod: "1"
+        SlimFaas/Configuration: '{"DefaultAsync":{"HttpTimeout":90,"TimeoutRetries":[2,5,15],"HttpStatusRetries":[500,502,503,504],"DeadLetterQueue":{"Enabled":true,"MaxLength":100,"MaxAgeSeconds":86400}}}'
+    spec:
+      automountServiceAccountToken: false
+      containers:
+        - name: api
+          image: localhost/penguin-app:0.1.0
+          imagePullPolicy: IfNotPresent
+          ports:
+            - {name: http, containerPort: 8000}
+          startupProbe:
+            httpGet: {path: /health, port: http}
+            periodSeconds: 2
+            failureThreshold: 80
+          readinessProbe:
+            httpGet: {path: /health, port: http}
+            periodSeconds: 2
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities: {drop: [ALL]}
+            runAsNonRoot: true
+            runAsUser: 10001
+          resources:
+            requests: {cpu: 100m, memory: 120Mi}
+            limits: {cpu: "2", memory: 512Mi}
+          env:
+            - {name: PENGUIN_PROFILE, value: kubernetes}
+            - {name: PENGUIN__ROLE, value: api}
+          envFrom:
+            - secretRef: {name: penguin-project, optional: true}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: knowledge
+spec:
+  replicas: 0
+  selector:
+    matchLabels: {app: knowledge}
+  template:
+    metadata:
+      labels: {app: knowledge}
+      annotations:
+        SlimFaas/Function: "true"
+        SlimFaas/DefaultVisibility: "Public"
+        SlimFaas/MinActiveReplicas: "1"
+        SlimFaas/MinIdleReplicas: "0"
+        SlimFaas/TimeoutSecondBeforeSetReplicasMin: "15"
+        SlimFaas/NumberParallelRequest: "1"
+        SlimFaas/NumberParallelRequestPerPod: "1"
+        SlimFaas/Configuration: '{"DefaultAsync":{"HttpTimeout":90,"TimeoutRetries":[2,5,15],"HttpStatusRetries":[500,502,503,504],"DeadLetterQueue":{"Enabled":true,"MaxLength":100,"MaxAgeSeconds":86400}}}'
+    spec:
+      automountServiceAccountToken: false
+      containers:
+        - name: knowledge
+          image: localhost/penguin-app:0.1.0
+          imagePullPolicy: IfNotPresent
+          ports:
+            - {name: http, containerPort: 8000}
+          startupProbe:
+            httpGet: {path: /health, port: http}
+            periodSeconds: 2
+            failureThreshold: 80
+          readinessProbe:
+            httpGet: {path: /health, port: http}
+            periodSeconds: 2
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities: {drop: [ALL]}
+            runAsNonRoot: true
+            runAsUser: 10001
+          resources:
+            requests: {cpu: 100m, memory: 120Mi}
+            limits: {cpu: "2", memory: 512Mi}
+          env:
+            - {name: PENGUIN_PROFILE, value: kubernetes}
+            - {name: PENGUIN__ROLE, value: knowledge}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: embedding
+spec:
+  replicas: 0
+  selector:
+    matchLabels: {app: embedding}
+  template:
+    metadata:
+      labels: {app: embedding}
+      annotations:
+        SlimFaas/Function: "true"
+        SlimFaas/DefaultVisibility: "Public"
+        SlimFaas/MinActiveReplicas: "1"
+        SlimFaas/MinIdleReplicas: "0"
+        SlimFaas/TimeoutSecondBeforeSetReplicasMin: "15"
+        SlimFaas/NumberParallelRequest: "4"
+        SlimFaas/NumberParallelRequestPerPod: "2"
+        SlimFaas/Configuration: '{"DefaultAsync":{"HttpTimeout":90,"TimeoutRetries":[2,5,15],"HttpStatusRetries":[500,502,503,504],"DeadLetterQueue":{"Enabled":true,"MaxLength":100,"MaxAgeSeconds":86400}}}'
+        SlimFaas/Scale: '{"ReplicaMax":3,"Triggers":[{"MetricType":"Value","MetricName":"embedding_queue","Query":"max(slimfaas_function_queue_ready_items{function=\"embedding\"})","Threshold":4}]}'
+    spec:
+      automountServiceAccountToken: false
+      containers:
+        - name: embedding
+          image: localhost/penguin-embedding:0.1.0
+          imagePullPolicy: IfNotPresent
+          ports:
+            - {name: http, containerPort: 8000}
+          startupProbe:
+            httpGet: {path: /health, port: http}
+            periodSeconds: 2
+            failureThreshold: 80
+          readinessProbe:
+            httpGet: {path: /health, port: http}
+            periodSeconds: 2
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities: {drop: [ALL]}
+            runAsNonRoot: true
+            runAsUser: 10001
+          resources:
+            requests: {cpu: 100m, memory: 120Mi}
+            limits: {cpu: "2", memory: 1Gi}
+          env:
+            - {name: PENGUIN_PROFILE, value: kubernetes}
+            - {name: PENGUIN__ROLE, value: embedding}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: assistant
+spec:
+  replicas: 0
+  selector:
+    matchLabels: {app: assistant}
+  template:
+    metadata:
+      labels: {app: assistant}
+      annotations:
+        SlimFaas/Function: "true"
+        SlimFaas/DefaultVisibility: "Public"
+        SlimFaas/MinActiveReplicas: "1"
+        SlimFaas/MinIdleReplicas: "0"
+        SlimFaas/TimeoutSecondBeforeSetReplicasMin: "15"
+        SlimFaas/NumberParallelRequest: "2"
+        SlimFaas/NumberParallelRequestPerPod: "2"
+        SlimFaas/Configuration: '{"DefaultAsync":{"HttpTimeout":90,"TimeoutRetries":[2,5,15],"HttpStatusRetries":[500,502,503,504],"DeadLetterQueue":{"Enabled":true,"MaxLength":100,"MaxAgeSeconds":86400}}}'
+    spec:
+      automountServiceAccountToken: false
+      containers:
+        - name: assistant
+          image: localhost/penguin-app:0.1.0
+          imagePullPolicy: IfNotPresent
+          ports:
+            - {name: http, containerPort: 8000}
+          startupProbe:
+            httpGet: {path: /health, port: http}
+            periodSeconds: 2
+            failureThreshold: 80
+          readinessProbe:
+            httpGet: {path: /health, port: http}
+            periodSeconds: 2
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities: {drop: [ALL]}
+            runAsNonRoot: true
+            runAsUser: 10001
+          resources:
+            requests: {cpu: 100m, memory: 120Mi}
+            limits: {cpu: "2", memory: 512Mi}
+          env:
+            - {name: PENGUIN_PROFILE, value: kubernetes}
+            - {name: PENGUIN__ROLE, value: assistant}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: penguin-po
+spec:
+  replicas: 0
+  selector:
+    matchLabels: {app: penguin-po}
+  template:
+    metadata:
+      labels: {app: penguin-po}
+      annotations:
+        SlimFaas/Function: "true"
+        SlimFaas/DefaultVisibility: "Public"
+        SlimFaas/MinActiveReplicas: "1"
+        SlimFaas/MinIdleReplicas: "0"
+        SlimFaas/TimeoutSecondBeforeSetReplicasMin: "15"
+        SlimFaas/NumberParallelRequest: "1"
+        SlimFaas/NumberParallelRequestPerPod: "1"
+        SlimFaas/Configuration: '{"DefaultAsync":{"HttpTimeout":90,"TimeoutRetries":[2,5,15],"HttpStatusRetries":[500,502,503,504],"DeadLetterQueue":{"Enabled":true,"MaxLength":100,"MaxAgeSeconds":86400}}}'
+    spec:
+      automountServiceAccountToken: false
+      containers:
+        - name: penguin-po
+          image: localhost/penguin-app:0.1.0
+          imagePullPolicy: IfNotPresent
+          ports:
+            - {name: http, containerPort: 8000}
+          startupProbe:
+            httpGet: {path: /health, port: http}
+            periodSeconds: 2
+            failureThreshold: 80
+          readinessProbe:
+            httpGet: {path: /health, port: http}
+            periodSeconds: 2
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities: {drop: [ALL]}
+            runAsNonRoot: true
+            runAsUser: 10001
+          resources:
+            requests: {cpu: 100m, memory: 120Mi}
+            limits: {cpu: "2", memory: 512Mi}
+          env:
+            - {name: PENGUIN_PROFILE, value: kubernetes}
+            - {name: PENGUIN__ROLE, value: po}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: manager
+spec:
+  replicas: 0
+  selector:
+    matchLabels: {app: manager}
+  template:
+    metadata:
+      labels: {app: manager}
+      annotations:
+        SlimFaas/Function: "true"
+        SlimFaas/DefaultVisibility: "Public"
+        SlimFaas/MinActiveReplicas: "1"
+        SlimFaas/MinIdleReplicas: "0"
+        SlimFaas/TimeoutSecondBeforeSetReplicasMin: "15"
+        SlimFaas/NumberParallelRequest: "1"
+        SlimFaas/NumberParallelRequestPerPod: "1"
+        SlimFaas/Configuration: '{"DefaultAsync":{"HttpTimeout":90,"TimeoutRetries":[2,5,15],"HttpStatusRetries":[500,502,503,504],"DeadLetterQueue":{"Enabled":true,"MaxLength":100,"MaxAgeSeconds":86400}}}'
+    spec:
+      automountServiceAccountToken: false
+      containers:
+        - name: manager
+          image: localhost/penguin-app:0.1.0
+          imagePullPolicy: IfNotPresent
+          ports:
+            - {name: http, containerPort: 8000}
+          startupProbe:
+            httpGet: {path: /health, port: http}
+            periodSeconds: 2
+            failureThreshold: 80
+          readinessProbe:
+            httpGet: {path: /health, port: http}
+            periodSeconds: 2
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities: {drop: [ALL]}
+            runAsNonRoot: true
+            runAsUser: 10001
+          resources:
+            requests: {cpu: 100m, memory: 120Mi}
+            limits: {cpu: "2", memory: 512Mi}
+          env:
+            - {name: PENGUIN_PROFILE, value: kubernetes}
+            - {name: PENGUIN__ROLE, value: manager}
+          envFrom:
+            - secretRef: {name: penguin-project, optional: true}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: developer
+spec:
+  replicas: 0
+  selector:
+    matchLabels: {app: developer}
+  template:
+    metadata:
+      labels: {app: developer}
+      annotations:
+        SlimFaas/Function: "true"
+        SlimFaas/DefaultVisibility: "Public"
+        SlimFaas/MinActiveReplicas: "1"
+        SlimFaas/MinIdleReplicas: "0"
+        SlimFaas/TimeoutSecondBeforeSetReplicasMin: "15"
+        SlimFaas/NumberParallelRequest: "1"
+        SlimFaas/NumberParallelRequestPerPod: "1"
+        SlimFaas/Configuration: '{"DefaultAsync":{"HttpTimeout":900,"TimeoutRetries":[2,5,15],"HttpStatusRetries":[500,502,503,504],"DeadLetterQueue":{"Enabled":true,"MaxLength":100,"MaxAgeSeconds":86400}}}'
+    spec:
+      automountServiceAccountToken: false
+      affinity:
+        podAntiAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            - labelSelector:
+                matchLabels: {app: developer}
+              topologyKey: kubernetes.io/hostname
+      containers:
+        - name: developer
+          image: localhost/penguin-app:0.1.0
+          imagePullPolicy: IfNotPresent
+          ports:
+            - {name: http, containerPort: 8000}
+          startupProbe:
+            httpGet: {path: /health, port: http}
+            periodSeconds: 2
+            failureThreshold: 80
+          readinessProbe:
+            httpGet: {path: /health, port: http}
+            periodSeconds: 2
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities: {drop: [ALL]}
+            runAsNonRoot: true
+            runAsUser: 10001
+          resources:
+            requests: {cpu: 100m, memory: 120Mi}
+            limits: {cpu: "2", memory: 2Gi}
+          env:
+            - {name: PENGUIN_PROFILE, value: kubernetes}
+            - {name: PENGUIN__ROLE, value: developer}
+          envFrom:
+            - secretRef: {name: penguin-project, optional: true}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: penguin-qa
+spec:
+  replicas: 0
+  selector:
+    matchLabels: {app: penguin-qa}
+  template:
+    metadata:
+      labels: {app: penguin-qa}
+      annotations:
+        SlimFaas/Function: "true"
+        SlimFaas/DefaultVisibility: "Public"
+        SlimFaas/MinActiveReplicas: "1"
+        SlimFaas/MinIdleReplicas: "0"
+        SlimFaas/TimeoutSecondBeforeSetReplicasMin: "15"
+        SlimFaas/NumberParallelRequest: "1"
+        SlimFaas/NumberParallelRequestPerPod: "1"
+        SlimFaas/Configuration: '{"DefaultAsync":{"HttpTimeout":90,"TimeoutRetries":[2,5,15],"HttpStatusRetries":[500,502,503,504],"DeadLetterQueue":{"Enabled":true,"MaxLength":100,"MaxAgeSeconds":86400}}}'
+    spec:
+      automountServiceAccountToken: false
+      containers:
+        - name: penguin-qa
+          image: localhost/penguin-app:0.1.0
+          imagePullPolicy: IfNotPresent
+          ports:
+            - {name: http, containerPort: 8000}
+          startupProbe:
+            httpGet: {path: /health, port: http}
+            periodSeconds: 2
+            failureThreshold: 80
+          readinessProbe:
+            httpGet: {path: /health, port: http}
+            periodSeconds: 2
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities: {drop: [ALL]}
+            runAsNonRoot: true
+            runAsUser: 10001
+          resources:
+            requests: {cpu: 100m, memory: 120Mi}
+            limits: {cpu: "2", memory: 512Mi}
+          env:
+            - {name: PENGUIN_PROFILE, value: kubernetes}
+            - {name: PENGUIN__ROLE, value: qa}
+          envFrom:
+            - secretRef: {name: penguin-project, optional: true}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: llm
+spec:
+  replicas: 0
+  selector:
+    matchLabels: {app: llm}
+  template:
+    metadata:
+      labels: {app: llm}
+      annotations:
+        SlimFaas/Function: "true"
+        SlimFaas/DefaultVisibility: "Public"
+        SlimFaas/MinActiveReplicas: "1"
+        SlimFaas/MinIdleReplicas: "0"
+        SlimFaas/TimeoutSecondBeforeSetReplicasMin: "45"
+        SlimFaas/NumberParallelRequest: "2"
+        SlimFaas/NumberParallelRequestPerPod: "2"
+        SlimFaas/Configuration: '{"DefaultAsync":{"HttpTimeout":90,"TimeoutRetries":[2,5,15],"HttpStatusRetries":[500,502,503,504],"DeadLetterQueue":{"Enabled":true,"MaxLength":100,"MaxAgeSeconds":86400}}}'
+    spec:
+      automountServiceAccountToken: false
+      containers:
+        - name: llm
+          image: localhost/penguin-llm:0.1.0
+          imagePullPolicy: IfNotPresent
+          ports:
+            - {name: http, containerPort: 8000}
+          startupProbe:
+            httpGet: {path: /health, port: http}
+            periodSeconds: 2
+            failureThreshold: 80
+          readinessProbe:
+            httpGet: {path: /health, port: http}
+            periodSeconds: 2
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities: {drop: [ALL]}
+            runAsNonRoot: true
+            runAsUser: 10001
+          resources:
+            requests: {cpu: 100m, memory: 120Mi}
+            limits: {cpu: "6", memory: 5Gi}
+          args: ["--model", "/models/Qwen3-4B-Q4_K_M.gguf", "--host", "0.0.0.0", "--port", "8000",
+                 "--alias", "qwen3-4b", "--parallel", "2", "--ctx-size", "8192", "--threads", "6",
+                 "--n-gpu-layers", "0", "--jinja", "--reasoning-budget", "0", "--metrics"]

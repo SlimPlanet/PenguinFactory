@@ -1,0 +1,358 @@
+import os
+from collections.abc import AsyncGenerator, AsyncIterator
+from contextlib import AsyncExitStack, asynccontextmanager
+from pathlib import Path
+from typing import Annotated, Any
+from uuid import UUID
+
+import httpx
+import httpx2
+from fasta2a.pydantic_ai import agent_to_a2a  # pyright: ignore[reportMissingTypeStubs]
+from fasta2a.schema import Skill  # pyright: ignore[reportMissingTypeStubs]
+from fastapi import FastAPI, File, HTTPException, Request, UploadFile
+from fastapi.responses import Response, StreamingResponse
+from fastapi.staticfiles import StaticFiles
+from opentelemetry.instrumentation.fastapi import FastAPIInstrumentor
+from psycopg.types.json import Jsonb
+from pydantic import BaseModel, Field
+from pydantic_ai.ui.ag_ui import AGUIAdapter
+from pydantic_ai.usage import UsageLimits
+
+from . import telemetry
+from .agents.a2a import A2ASpecifier, TaskStorage
+from .agents.models import Embedding, Library, assistant, product_owner, tool_server
+from .database import Database
+from .delivery.coordination import Coordination
+from .delivery.developer import ContainerVerifier, Copilot, Developer
+from .delivery.domain import State
+from .delivery.github import GitHub
+from .delivery.storage import ConcurrentUpdate, Ledger
+from .gateway import Gateway, Outbox
+from .knowledge.embeddings import EmbeddingWorker, load_model
+from .knowledge.storage import Document, Fragment, Knowledge
+from .settings import AppSettings, load_settings
+
+
+class Search(BaseModel):
+    text: Annotated[str, Field(min_length=1, max_length=1000)]
+
+
+class Need(BaseModel):
+    idempotency_key: UUID
+    title: Annotated[str, Field(min_length=3, max_length=150)]
+    body: Annotated[str, Field(min_length=5, max_length=4000)]
+
+
+class DocumentJob(BaseModel):
+    document_id: UUID
+
+
+class EmbeddingJob(BaseModel):
+    digests: Annotated[list[str], Field(min_length=1, max_length=100)]
+
+
+class Work(BaseModel):
+    item_id: str
+
+
+def create_app(settings: AppSettings, path: str) -> FastAPI:
+    database = Database(settings.database)
+    tracer = telemetry.provider(settings)
+    client = httpx.AsyncClient(timeout=settings.gateway.timeout)
+    model_client = httpx2.AsyncClient(timeout=settings.gateway.timeout)
+    delegation_client = httpx.AsyncClient(timeout=settings.gateway.timeout)
+    telemetry.instrument(client, tracer)
+    telemetry.instrument(delegation_client, tracer)
+    gateway = Gateway(settings.gateway, client)
+    github = GitHub(client, settings.github)
+    ledger = Ledger(database)
+    knowledge = Knowledge(database, gateway, settings.knowledge)
+    library = Library(knowledge, gateway)
+    outbox = Outbox(database, gateway, settings.delivery)
+    delegation_url = f"{settings.gateway.base_url}/function/penguin-po/a2a"
+    coordination = Coordination(
+        github, ledger, A2ASpecifier(delegation_url, delegation_client), library, settings.delivery,
+    )
+    mcp = tool_server(library, github, gateway).http_app(path="/mcp", stateless_http=True) if (
+        settings.role == "api"
+    ) else None
+    a2a = agent_to_a2a(
+        product_owner(settings, model_client, tracer),
+        storage=TaskStorage(database), url=delegation_url + "/",
+        name="Penguin PO", description="Prepare a structured specification for human review",
+        skills=[Skill(id="specification", name="Specification",
+                      description="Specify a calculator feature", tags=["workshop"],
+                      input_modes=["text/plain"], output_modes=["application/json"])],
+    ) if settings.role == "po" else None
+    embedder: EmbeddingWorker | None = None
+
+    @asynccontextmanager
+    async def lifespan(_: FastAPI) -> AsyncGenerator[None]:
+        nonlocal embedder
+        async with AsyncExitStack() as stack:
+            stack.callback(tracer.shutdown)
+            await stack.enter_async_context(client)
+            await stack.enter_async_context(model_client)
+            await stack.enter_async_context(delegation_client)
+            await database.pool.open(wait=True)
+            stack.push_async_callback(database.pool.close)
+            if settings.role == "api":
+                root = Path(__file__).resolve().parents[2]
+                await database.migrate(root / "migrations")
+            if settings.role == "embedding":
+                with tracer.get_tracer(__name__).start_as_current_span("embedding cold start"):
+                    embedder = EmbeddingWorker(database, load_model(settings.models))
+            if mcp is not None:
+                await stack.enter_async_context(mcp.router.lifespan_context(mcp))
+            if a2a is not None:
+                await stack.enter_async_context(a2a.router.lifespan_context(a2a))
+            yield
+
+    app = FastAPI(title=f"Penguin Factory / {settings.role}", lifespan=lifespan)
+    FastAPIInstrumentor.instrument_app(app, tracer_provider=tracer, excluded_urls="/health")
+
+    @app.get("/health")
+    async def health() -> dict[str, str]:
+        return {"status": "ok", "role": settings.role}
+
+    @app.exception_handler(httpx.HTTPError)
+    async def upstream_error(_: Request, error: httpx.HTTPError) -> Response:
+        return Response(f"An upstream service reported {type(error).__name__}", status_code=502)
+
+    if settings.role == "api":
+        assert mcp is not None
+        app.mount("/tools", mcp)
+
+        @app.get("/api/config")
+        async def config() -> dict[str, str | bool]:
+            return {
+                "dashboard": settings.gateway.dashboard_url, "workshop": settings.web.workshop_url,
+                "jaeger": settings.web.jaeger_url, "mlflow": settings.web.mlflow_url,
+                "grafana": settings.web.grafana_url, "github": github.configured,
+                "repository": f"https://github.com/{settings.github.repository}",
+            }
+
+        @app.get("/api/infrastructure")
+        async def infrastructure() -> list[dict[str, Any]]:
+            return await gateway.status()
+
+        @app.get("/api/activity")
+        async def activity() -> dict[str, Any]:
+            async with database.connection() as conn:
+                events = await conn.execute("SELECT * FROM card_events ORDER BY id DESC LIMIT 50")
+                queue = await conn.execute(
+                    """SELECT worker, count(*) FILTER (WHERE sent_at IS NULL) AS pending,
+                              count(*) FILTER (WHERE sent_at IS NOT NULL) AS accepted,
+                              count(*) FILTER (WHERE last_error IS NOT NULL) AS errors
+                       FROM outbox GROUP BY worker ORDER BY worker"""
+                )
+                return {"events": await events.fetchall(), "queue": await queue.fetchall()}
+
+        @app.get("/api/documents")
+        async def documents() -> list[Document]:
+            return await knowledge.documents()
+
+        @app.post("/api/documents", status_code=202)
+        async def upload(file: Annotated[UploadFile, File()]) -> Document:
+            try:
+                return await knowledge.accept(
+                    file.filename or "", await file.read(settings.knowledge.max_upload_bytes + 1)
+                )
+            except ValueError as error:
+                raise HTTPException(422, str(error)) from error
+            finally:
+                await file.close()
+
+        @app.get("/api/documents/{key}/fragments")
+        async def fragments(key: UUID) -> list[Fragment]:
+            return await knowledge.fragments(key)
+
+        @app.delete("/api/documents/{key}", status_code=204)
+        async def delete(key: UUID) -> Response:
+            if not await knowledge.delete(key):
+                raise HTTPException(404, "Document not found")
+            return Response(status_code=204)
+
+        @app.post("/api/search")
+        async def search(query: Search) -> list[Fragment]:
+            return await library.search(query.text)
+
+        @app.get("/api/board")
+        async def board() -> list[dict[str, Any]]:
+            if not github.configured:
+                return []
+            _, items = await github.board()
+            result: list[dict[str, Any]] = []
+            for item in items:
+                local = await ledger.get(item.id)
+                result.append({**item.model_dump(mode="json"),
+                               "execution": local.model_dump(mode="json") if local else None})
+            return result
+
+        @app.post("/api/needs", status_code=201)
+        async def new_need(need: Need) -> dict[str, int]:
+            if not github.configured:
+                raise HTTPException(503, "Configure the workshop GitHub Project")
+            try:
+                number = await ledger.create_need(github, need.idempotency_key, need.title, need.body)
+            except ConcurrentUpdate as error:
+                raise HTTPException(409, str(error)) from error
+            return {"issue": number}
+
+        @app.post("/api/board/{item_id}/approve")
+        async def approve(item_id: str) -> dict[str, str]:
+            if not github.configured:
+                raise HTTPException(503, "Configure the workshop GitHub Project")
+            field, items = await github.board()
+            item = next((entry for entry in items if entry.id == item_id), None)
+            card = await ledger.get(item_id)
+            if (not item or not card or item.status != State.TO_REVIEW
+                    or not card.spec or not card.spec.ready()):
+                raise HTTPException(409, "This specification cannot be approved")
+            original = item.content.body.split("<!-- penguin-spec:", 1)[0].strip()
+            if item.content.body.strip() != card.spec.issue_body(original).strip():
+                raise HTTPException(409, "The GitHub specification changed since it was generated")
+            await github.move(field, item_id, State.READY)
+            return {"status": State.READY}
+
+        @app.get("/api/tasks")
+        async def tasks() -> list[dict[str, Any]]:
+            async with database.connection() as conn:
+                rows = await conn.execute(
+                    "SELECT payload FROM a2a_tasks ORDER BY payload->'status'->>'timestamp' DESC LIMIT 30"
+                )
+                return [dict(row["payload"]) for row in await rows.fetchall()]
+
+        @app.post("/api/chat")
+        async def proxy_chat(request: Request) -> StreamingResponse:
+            body = await request.body()
+            if len(body) > 65536:
+                raise HTTPException(413, "Conversation payload exceeded 64 KiB")
+            outbound = client.build_request(
+                "POST", f"{settings.gateway.base_url}/function/assistant/chat", content=body,
+                headers={"Content-Type": "application/json", "Accept": "text/event-stream"},
+            )
+            response = await client.send(outbound, stream=True)
+            try:
+                response.raise_for_status()
+            except httpx.HTTPError:
+                await response.aclose()
+                raise
+
+            async def stream() -> AsyncIterator[bytes]:
+                try:
+                    async for block in response.aiter_bytes():
+                        yield block
+                finally:
+                    await response.aclose()
+
+            return StreamingResponse(stream(), media_type="text/event-stream",
+                                     headers={"Cache-Control": "no-cache"})
+
+        if settings.web.directory.is_dir():
+            app.mount("/", StaticFiles(directory=settings.web.directory, html=True), name="frontend")
+
+    elif settings.role == "knowledge":
+        @app.post("/parse")
+        async def parse(job: DocumentJob) -> dict[str, str]:
+            await knowledge.parse(job.document_id)
+            return {"document_id": str(job.document_id)}
+
+    elif settings.role == "embedding":
+        @app.post("/embed")
+        async def embed(query: Search) -> Embedding:
+            assert embedder is not None
+            return Embedding(vector=(await embedder.embed([query.text]))[0])
+
+        @app.post("/index")
+        async def index(job: EmbeddingJob) -> dict[str, int]:
+            assert embedder is not None
+            return {"indexed": await embedder.index(job.digests)}
+
+    elif settings.role == "assistant":
+        agent = assistant(settings, model_client, tracer)
+
+        @app.post("/chat")
+        async def chat(request: Request) -> StreamingResponse:
+            adapter = await AGUIAdapter[object, str].from_request(
+                request, agent=agent, allowed_file_url_schemes=frozenset(),
+                allow_uploaded_files=False,
+            )
+            data = adapter.run_input
+            if data.tools:
+                raise HTTPException(400, "Client tools are disabled")
+            async with database.connection() as conn:
+                cursor = await conn.execute(
+                    """INSERT INTO conversations (thread_id,run_id,input) VALUES (%s,%s,%s)
+                       ON CONFLICT DO NOTHING""",
+                    (data.thread_id, data.run_id, Jsonb(data.model_dump(mode="json"))),
+                )
+                if cursor.rowcount == 0:
+                    raise HTTPException(409, "This run ID already exists")
+
+            async def record() -> AsyncIterator[str]:
+                events: list[dict[str, Any]] = []
+                try:
+                    stream = adapter.run_stream(
+                        usage_limits=UsageLimits(
+                            request_limit=settings.models.tool_budget + 1,
+                            tool_calls_limit=settings.models.tool_budget,
+                        ),
+                        timeout=settings.gateway.timeout,
+                    )
+                    async for event in stream:
+                        events.append(event.model_dump(mode="json", by_alias=True))
+                        async for encoded in adapter.encode_stream(_one(event)):
+                            yield encoded
+                finally:
+                    async with database.connection() as conn:
+                        await conn.execute(
+                            """UPDATE conversations SET events = %s, finished_at = now()
+                               WHERE thread_id = %s AND run_id = %s""",
+                            (Jsonb(events), data.thread_id, data.run_id),
+                        )
+
+            return StreamingResponse(record(), media_type="text/event-stream")
+
+    elif settings.role == "po":
+        assert a2a is not None
+        app.mount("/a2a", a2a)
+
+    elif settings.role == "manager":
+        @app.post("/tick")
+        async def tick() -> dict[str, int]:
+            jobs = await outbox.dispatch()
+            if not github.configured:
+                return {"dispatched": jobs}
+            return {"dispatched": jobs, "specified": await coordination.specify(),
+                    "queued": await coordination.dispatch()}
+
+    elif settings.role == "qa":
+        @app.post("/tick")
+        async def qa() -> dict[str, int]:
+            return {"reviewed": await coordination.qa() if github.configured else 0}
+
+    elif settings.role == "developer":
+        @app.post("/work")
+        async def develop(job: Work) -> dict[str, str]:
+            token = settings.delivery.copilot_token
+            if not settings.delivery.developer_enabled or token is None:
+                raise HTTPException(503, "Enable the isolated development worker with a Copilot credential")
+            developer = Developer(
+                github, ledger, Copilot(token, settings.delivery, path),
+                ContainerVerifier(settings.delivery, {"PATH": path}),
+                settings.delivery, settings.github, path,
+            )
+            await developer.work(job.item_id)
+            return {"item_id": job.item_id}
+
+    return app
+
+
+async def _one[T](event: T) -> AsyncIterator[T]:
+    yield event
+
+
+def main() -> FastAPI:
+    settings = load_settings()
+    return create_app(settings, os.defpath if "PATH" not in os.environ else os.environ["PATH"])

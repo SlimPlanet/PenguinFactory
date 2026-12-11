@@ -1,0 +1,13 @@
+.venv/
+__pycache__/
+.pytest_cache/
+.ruff_cache/
+.env
+.local/
+.slimfaas/
+models/*
+!models/.gitkeep
+node_modules/
+dist/
+playwright-report/
+test-results/

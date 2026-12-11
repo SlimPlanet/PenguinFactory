@@ -1,0 +1,9 @@
+FROM python:3.14.4-slim-bookworm
+COPY --from=ghcr.io/astral-sh/uv:0.9.0 /uv /usr/local/bin/uv
+ENV PYTHONDONTWRITEBYTECODE=1
+WORKDIR /verifier
+COPY pyproject.toml uv.lock ./
+RUN uv sync --locked --no-python-downloads
+COPY verify.py ./
+USER 10001
+ENTRYPOINT ["/verifier/.venv/bin/python", "/verifier/verify.py"]

@@ -1,0 +1,8 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: penguin-factory
+resources:
+  - namespace.yaml
+  - postgres.yaml
+  - slimfaas.yaml
+  - functions.yaml

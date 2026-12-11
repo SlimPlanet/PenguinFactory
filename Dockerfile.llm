@@ -1,0 +1,2 @@
+FROM ghcr.io/ggml-org/llama.cpp:server-b13171
+COPY models/Qwen3-4B-Q4_K_M.gguf /models/Qwen3-4B-Q4_K_M.gguf

@@ -1,0 +1,129 @@
+from collections.abc import AsyncGenerator
+from contextlib import asynccontextmanager
+from uuid import UUID
+
+from psycopg.types.json import Jsonb
+from pydantic import BaseModel
+
+from ..database import Database
+from ..gateway import stage
+from ..telemetry import trace_id
+from .domain import TRANSITIONS, Specification, State
+from .github import GitHub, ProjectCard
+
+
+class Card(BaseModel):
+    item_id: str
+    issue_number: int
+    state: State
+    spec: Specification | None = None
+    reviewed_hash: str | None = None
+    head_sha: str | None = None
+    pull_number: int | None = None
+    detail: str | None = None
+
+
+class ConcurrentUpdate(RuntimeError):
+    pass
+
+
+class Ledger:
+    def __init__(self, db: Database):
+        self.db = db
+
+    @asynccontextmanager
+    async def lock(self, key: str) -> AsyncGenerator[bool]:
+        async with self.db.connection() as conn:
+            row = await (await conn.execute(
+                "SELECT pg_try_advisory_lock(hashtextextended(%s, 0)) AS held", (key,)
+            )).fetchone()
+            held = bool(row and row["held"])
+            await conn.commit()
+            try:
+                yield held
+            finally:
+                if held:
+                    await conn.execute("SELECT pg_advisory_unlock(hashtextextended(%s, 0))", (key,))
+
+    async def get(self, item: str) -> Card | None:
+        async with self.db.connection() as conn:
+            row = await (await conn.execute(
+                "SELECT * FROM cards WHERE item_id = %s", (item,)
+            )).fetchone()
+            return Card.model_validate(row) if row else None
+
+    async def register(self, remote: ProjectCard) -> Card:
+        async with self.db.connection() as conn:
+            await conn.execute(
+                """INSERT INTO cards (item_id, issue_number, state) VALUES (%s, %s, %s)
+                   ON CONFLICT (item_id) DO NOTHING""",
+                (remote.id, remote.content.number, State.BACKLOG),
+            )
+        card = await self.get(remote.id)
+        assert card is not None
+        return card
+
+    async def transition(
+        self, card: Card, state: State, *, spec: Specification | None = None,
+        reviewed_hash: str | None = None, head: str | None = None,
+        pull: int | None = None, detail: str | None = None,
+    ) -> Card:
+        if state not in TRANSITIONS[card.state]:
+            raise ValueError(f"{card.state} cannot transition to {state}")
+        async with self.db.connection() as conn:
+            cursor = await conn.execute(
+                """UPDATE cards SET state = %s, spec = coalesce(%s, spec),
+                       reviewed_hash = coalesce(%s, reviewed_hash),
+                       head_sha = coalesce(%s, head_sha), pull_number = coalesce(%s, pull_number),
+                       detail = %s, changed_at = now()
+                   WHERE item_id = %s AND state = %s RETURNING *""",
+                (state, Jsonb(spec.model_dump()) if spec else None, reviewed_hash, head, pull,
+                 detail, card.item_id, card.state),
+            )
+            row = await cursor.fetchone()
+            if row is None:
+                raise ConcurrentUpdate(card.item_id)
+            await conn.execute(
+                "INSERT INTO card_events (item_id, state, trace_id) VALUES (%s, %s, %s)",
+                (card.item_id, state, trace_id()),
+            )
+            await stage(conn, f"event:{card.item_id}:{state}", "penguin-activity", "card",
+                        {"item_id": card.item_id, "state": state, "trace_id": trace_id()})
+            if state == State.QUEUED:
+                await stage(conn, f"developer:{card.item_id}", "developer", "work",
+                            {"item_id": card.item_id})
+            return Card.model_validate(row)
+
+    async def create_need(self, github: GitHub, key: UUID, title: str, body: str) -> int:
+        async with self.lock(f"issue:{key}") as locked:
+            if not locked:
+                raise ConcurrentUpdate(str(key))
+            async with self.db.connection() as conn:
+                await conn.execute("INSERT INTO issue_requests (id) VALUES (%s) ON CONFLICT DO NOTHING",
+                                   (key,))
+                row = await (await conn.execute(
+                    "SELECT issue_number, attempted FROM issue_requests WHERE id = %s", (key,)
+                )).fetchone()
+            assert row is not None
+            if row["issue_number"]:
+                issue = await github.issue(row["issue_number"])
+            else:
+                issue = await github.issue_by_marker(key)
+                if issue is None and row["attempted"]:
+                    raise ConcurrentUpdate("Previous issue creation is awaiting reconciliation")
+                if issue is None:
+                    async with self.db.connection() as conn:
+                        await conn.execute("UPDATE issue_requests SET attempted = true WHERE id = %s",
+                                           (key,))
+                    issue = await github.create_issue(title, body, key)
+                async with self.db.connection() as conn:
+                    await conn.execute("UPDATE issue_requests SET issue_number = %s WHERE id = %s",
+                                       (issue["number"], key))
+            field, cards = await github.board()
+            matching = next((card for card in cards if card.content.number == issue["number"]), None)
+            if matching is None:
+                item = await github.attach(issue["node_id"])
+                await github.move(field, item, State.BACKLOG)
+            elif matching.status is None:
+                await github.move(field, matching.id, State.BACKLOG)
+            return int(issue["number"])

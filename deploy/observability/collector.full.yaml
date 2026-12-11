@@ -1,0 +1,10 @@
+exporters:
+  otlp_http/mlflow:
+    endpoint: http://mlflow:5000
+    headers:
+      x-mlflow-experiment-id: "0"
+    retry_on_failure: {enabled: true, max_elapsed_time: 30s}
+service:
+  pipelines:
+    traces:
+      exporters: [otlp_http/jaeger, otlp_http/mlflow]

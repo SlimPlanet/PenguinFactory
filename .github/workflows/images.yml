@@ -1,0 +1,41 @@
+name: Build multi-architecture images
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+  packages: write
+jobs:
+  build:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@v6
+        with:
+          version: "0.9.0"
+      - uses: actions/cache@v4
+        with:
+          path: models
+          key: offline-models-${{ hashFiles('scripts/prepare-models.py') }}
+      - run: uv run --locked python scripts/prepare-models.py
+      - uses: docker/setup-qemu-action@v3
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - env:
+          PREFIX: ghcr.io/${{ github.repository }}
+          REVISION: ${{ github.sha }}
+        run: |
+          prefix="${PREFIX,,}"
+          for target in app embedding; do
+            docker buildx build --platform linux/arm64,linux/amd64 --target "$target" \
+              -t "$prefix/$target:$REVISION" --push .
+          done
+          docker buildx build --platform linux/arm64,linux/amd64 -f Dockerfile.llm \
+            -t "$prefix/llm:$REVISION" --push .

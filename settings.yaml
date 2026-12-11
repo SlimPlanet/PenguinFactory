@@ -1,0 +1,55 @@
+role: api
+database:
+  dsn: postgresql://penguin:workshop-local-only@127.0.0.1:5544/penguin
+  pool_size: 6
+gateway:
+  base_url: http://127.0.0.1:8420
+  dashboard_url: http://127.0.0.1:8420
+  timeout: 240
+  enqueue_timeout: 12
+  sync_retry_delays: [1, 2, 4]
+models:
+  llm_url: http://127.0.0.1:8420/function/llm/v1
+  llm_name: qwen3-4b
+  embedding_name: sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2
+  embedding_path: models/embedding
+  threads: 2
+  max_tokens: 1200
+  tool_budget: 4
+knowledge:
+  max_upload_bytes: 12582912
+  chunk_words: 120
+  overlap_words: 25
+  batch_size: 12
+  search_limit: 8
+  data_files: true
+  file_ttl_ms: 3600000
+github:
+  repository: SlimPlanet/PenguinCalculator
+  default_branch: main
+  project_id: null
+  campaign: workshop
+  api_url: https://api.github.com
+  request_timeout: 25
+delivery:
+  queue_batch: 24
+  lease_seconds: 45
+  max_attempts: 5
+  item_budget: 12
+  developer_enabled: false
+  code_image: penguin-copilot:local
+  code_network: penguin-copilot-egress
+  container_command: docker
+  copilot_timeout: 360
+  repairs: 1
+  checks: [verify]
+  code_timeout: 180
+  verifier_image: penguin-calculator-verifier:local
+web:
+  directory: frontend/dist
+  workshop_url: https://slimplanet.github.io/PenguinFactory/
+  jaeger_url: http://127.0.0.1:16686
+  mlflow_url: http://127.0.0.1:5000
+  grafana_url: http://127.0.0.1:3000
+telemetry:
+  endpoint: null

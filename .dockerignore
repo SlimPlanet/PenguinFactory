@@ -1,0 +1,13 @@
+.git
+.venv
+.local
+.slimfaas
+**/__pycache__
+**/.pytest_cache
+**/.ruff_cache
+frontend/node_modules
+frontend/dist
+frontend/test-results
+models/*.part
+models/*.download
+.env

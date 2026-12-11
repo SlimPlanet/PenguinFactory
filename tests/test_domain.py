@@ -1,0 +1,84 @@
+import pytest
+from pydantic import ValidationError
+
+from penguin_factory.delivery.domain import TRANSITIONS, Check, Specification, State, verdict
+from penguin_factory.knowledge.domain import chunks, digest_of, extract
+from penguin_factory.settings import KnowledgeSettings, load_settings
+
+
+def test_all_states_are_named_and_human_review_is_required() -> None:
+    assert set(TRANSITIONS) == set(State)
+    assert State.READY not in TRANSITIONS[State.BACKLOG]
+    assert State.READY in TRANSITIONS[State.TO_REVIEW]
+    assert State.DONE in TRANSITIONS[State.REVIEW]
+    assert not TRANSITIONS[State.DONE]
+
+
+def proposal() -> Specification:
+    return Specification(
+        functional_need="Add two decimal strings", architecture=["Use Decimal"],
+        non_functional=["Keyboard controls"], acceptance=["0.1 + 0.2 yields 0.3"],
+        unit_tests=["0.1 + 0.2"], integration_tests=["Return a decimal string"],
+        e2e_scenarios=["The screen shows 0.3"], success_conditions=["CI passes"],
+        questions=[], references=["calculator-engineering.md v1 fragment 0"],
+    )
+
+
+def test_dor_has_required_test_categories_and_no_unanswered_questions() -> None:
+    spec = proposal()
+    assert spec.ready()
+    assert not spec.model_copy(update={"questions": ["Which rounding mode?"]}).ready()
+    assert not spec.model_copy(update={"integration_tests": []}).ready()
+    assert not spec.model_copy(update={"references": [" "]}).ready()
+    assert spec.fingerprint() in spec.issue_body("Request")
+    assert Specification.model_validate_json(spec.model_dump_json()).fingerprint() == spec.fingerprint()
+
+
+@pytest.mark.parametrize(("status", "conclusion", "expected"), [
+    ("completed", "success", "passed"),
+    ("completed", "cancelled", "failed"),
+    ("completed", "failure", "failed"),
+    ("completed", "skipped", "failed"),
+    ("in_progress", None, "waiting"),
+])
+def test_done_gate_is_based_on_real_ci_conclusions(
+    status: str, conclusion: str | None, expected: str,
+) -> None:
+    result = Check(name="verify", status=status, conclusion=conclusion, app={"slug": "github-actions"})
+    assert verdict([result], ("verify",)) == expected
+    assert verdict([result], ("verify", "acceptance")) == "waiting"
+
+
+def test_another_app_cannot_satisfy_the_ci_gate() -> None:
+    run = Check(name="verify", status="completed", conclusion="success", app={"slug": "another-app"})
+    assert verdict([run], ("verify",)) == "waiting"
+
+
+def test_chunk_overlap_preserves_a_short_final_window() -> None:
+    assert chunks("a   b\nc d e f g h", 4, 1) == ["a b c d", "d e f g", "g h"]
+    assert chunks("a b c d", 4, 1) == ["a b c d"]
+    assert chunks("", 4, 1) == []
+
+
+@pytest.mark.parametrize(("size", "overlap"), [(0, 0), (3, 3), (3, -1)])
+def test_chunking_rejects_nonprogressing_configuration(size: int, overlap: int) -> None:
+    with pytest.raises(ValueError):
+        chunks("rules", size, overlap)
+
+
+def test_document_types_and_content_hashes() -> None:
+    data = b"\xef\xbb\xbfengineering"
+    assert extract("rules.md", data) == "engineering"
+    assert digest_of(data) != digest_of(b"engineering")
+    with pytest.raises(ValueError, match="Choose PDF"):
+        extract("rules.docx", data)
+
+
+def test_real_yaml_loads_strict_settings() -> None:
+    settings = load_settings()
+    invalid = settings.knowledge.model_dump()
+    invalid["overlap_words"] = settings.knowledge.chunk_words
+    with pytest.raises(ValidationError):
+        KnowledgeSettings.model_validate(invalid)
+    with pytest.raises(ValidationError):
+        KnowledgeSettings.model_validate({**settings.knowledge.model_dump(), "unknown_key": True})

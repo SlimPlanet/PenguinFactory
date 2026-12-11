@@ -1,0 +1,10 @@
+.sidebar nav small { display: block; color: #afc7df; margin-top: .2rem; }
+.workshop { max-width: 77rem; }
+.workshop__cover { color: white; border-radius: 1.15rem; min-height: 15rem; padding: 2rem;
+  display: grid; align-items: end; background-size: cover; background-position: center; margin-bottom: 1rem; }
+.workshop__content { line-height: 1.6; padding: clamp(1rem, 3vw, 2rem); }
+.workshop__content h2 { margin-top: 1.7rem; font-size: 1.4rem; }
+.workshop__content h2:first-child { margin-top: 0; }
+.workshop__content pre { white-space: pre; overflow-x: auto; }
+.workshop__content pre.mermaid { background: white; }
+.workshop__content img { display: block; width: 100%; height: auto; border: 1px solid var(--line); border-radius: .6rem; }

@@ -1,0 +1,6 @@
+database:
+  dsn: postgresql://penguin:workshop-local-only@postgres:5432/penguin
+gateway:
+  base_url: http://slimfaas-http:5000
+models:
+  llm_url: http://slimfaas-http:5000/function/llm/v1

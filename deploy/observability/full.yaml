@@ -1,0 +1,5 @@
+services:
+  collector:
+    command: ["--config=/etc/collector.yaml", "--config=/etc/collector.full.yaml"]
+    volumes:
+      - ./collector.full.yaml:/etc/collector.full.yaml:ro

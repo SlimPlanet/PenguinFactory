@@ -1,0 +1,27 @@
+{
+  "name": "penguin-factory",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "tsc --noEmit && vite build",
+    "dev": "vite",
+    "e2e": "playwright test"
+  },
+  "dependencies": {
+    "@ag-ui/client": "1.0.5",
+    "marked": "17.0.0",
+    "mermaid": "11.12.2",
+    "react": "19.2.0",
+    "react-dom": "19.2.0"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.66.0",
+    "@types/node": "22.19.1",
+    "@types/react": "19.2.2",
+    "@types/react-dom": "19.2.2",
+    "sass": "1.93.3",
+    "typescript": "5.9.3",
+    "vite": "7.2.2"
+  }
+}

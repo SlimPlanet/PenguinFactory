@@ -33,3 +33,13 @@ Open the PR, inspect the selected CI checks, and confirm the tested head SHA mat
 ## Files and checkpoint
 
 Read `delivery/domain.py`, `delivery/coordination.py`, and `delivery/developer.py`. If GitHub Projects or the local model is unavailable, continue with the local protocol exercises. Review `PROGRESS.md` for verified runs and published evidence before presenting any live scenario.
+
+## Previous local result
+
+On 11 December 2026 the Copilot SDK generated decimal addition in an isolated
+copy of PenguinCalculator. The independent verifier passed all three
+arithmetic examples. This was a local qualification. The patch can be used
+as prior evidence while a fresh campaign runs.
+
+- [Acceptance result](https://github.com/SlimPlanet/PenguinFactory/blob/main/docs/evidence/native-calculator-sdk.json)
+- [Agent-generated patch](https://github.com/SlimPlanet/PenguinFactory/blob/main/docs/evidence/native-calculator-addition.diff)

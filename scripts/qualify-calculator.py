@@ -19,15 +19,12 @@ EXAMPLES = [
 ]
 
 PROMPT = (
-    "Implement only the decimal addition feature in this calculator starter. "
-    "Find the FastAPI app, preserve its health route and configuration, and add POST /api/calculate. "
-    "It receives a JSON object with operation='add', left and right as decimal strings. "
-    "It returns the result as a JSON string under the result key. Use Python Decimal and maintain "
-    "the output scale, for example 0.1 plus 0.2 is '0.3' and -2.5 plus 0.5 is '-2.0'. "
-    "Leave workflows and tests untouched. Read src/penguin_calculator/app.py. Use replace_source_text "
-    "to insert a Pydantic request model before create_app. Use replace_source_text again to add the "
-    "route inside create_app, immediately before the single line '    if settings.frontend.is_dir():'. "
-    "Keep this anchor and the static mount intact. The JSON body binds to the request model."
+    "Implement only decimal addition. Read src/penguin_calculator/operations.py and write that file. "
+    "Keep router = APIRouter(). Register POST /api/calculate with this router. Define a typed "
+    "Pydantic JSON body with operation, left, and right string fields. Use Decimal for addition "
+    "and return the exact scaled sum as a string under the result key. Acceptance examples are "
+    "0.1 plus 0.2 gives '0.3' and -2.5 plus 0.5 gives '-2.0'. Call write_source_file to implement "
+    "the entire operations module. Do not edit other files."
 )
 
 

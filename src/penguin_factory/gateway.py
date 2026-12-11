@@ -58,6 +58,11 @@ class Gateway:
             content=content,
         )).raise_for_status()
 
+    async def remove_file(self, key: UUID) -> None:
+        result = await self.client.delete(f"{self.settings.base_url}/data/files/{key}")
+        if result.status_code != 404:
+            result.raise_for_status()
+
     async def file(self, key: UUID) -> bytes | None:
         result = await self.client.get(f"{self.settings.base_url}/data/files/{key}")
         if result.status_code == 404:
@@ -112,6 +117,8 @@ class Outbox:
                 with from_traceparent(record.traceparent):
                     if record.worker == "penguin-activity":
                         await self.gateway.publish(record.worker, record.route, record.body)
+                    elif record.worker == "data-files":
+                        await self.gateway.remove_file(UUID(record.body["id"]))
                     else:
                         await self.gateway.enqueue(record.worker, record.route, record.body)
             except (httpx.HTTPError, RuntimeError) as error:

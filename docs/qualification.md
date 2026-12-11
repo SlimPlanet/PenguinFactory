@@ -58,3 +58,27 @@ optional queue-metric profile is available through
 `kubectl apply -k deploy/kubernetes-autoscale`. The 2,432-fragment benchmark
 used the native queue-metric profile. Validate idle behavior independently
 when enabling metrics-based scaling in a different environment.
+
+## Previous calculator qualification
+
+The published calculator is the starting shell. In a separate local checkout,
+the Copilot SDK generated its decimal addition endpoint against Qwen3-4B.
+The published [acceptance report](evidence/native-calculator-sdk.json) and
+[agent-generated patch](evidence/native-calculator-addition.diff) come from
+the independently checked run. The displayed patch excludes one trailing space
+from a blank line. Apply it with `git apply --unidiff-zero` if replaying that candidate.
+The temporary candidate was never pushed to
+the calculator's default branch. The first two candidates failed startup
+or route checks, and another attempt failed before the router extension point
+was added to the starter.
+
+```sh
+./scripts/build-code-worker.sh
+PYTHONPATH=src uv run --locked python scripts/qualify-calculator.py \
+  --starter ../PenguinCalculator --evidence .local/evidence/calculator
+```
+
+The [A2A specification](evidence/native-a2a-summary.json) remained blocked by
+two product questions. Tests of the Model at the [native](evidence/native-qwen-summary.json)
+and [Kind](evidence/kind-qwen-summary.json) gateways reproduced JSON schema
+adherence, tool calls, text streaming, and model wake and sleep.

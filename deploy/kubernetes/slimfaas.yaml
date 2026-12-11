@@ -117,6 +117,8 @@ spec:
           restartPolicy: Never
           containers:
             - name: tick
-              image: localhost/penguin-app:0.1.0
+              image: localhost/penguin-tick:0.1.0
               imagePullPolicy: IfNotPresent
-              command: ["/app/.venv/bin/python", "/app/scripts/tick.py", "http://slimfaas-http:5000", "manager", "penguin-qa"]
+              resources:
+                requests: {cpu: 50m, memory: 128Mi}
+                limits: {cpu: 250m, memory: 256Mi}

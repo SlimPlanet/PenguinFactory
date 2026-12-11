@@ -1,0 +1,26 @@
+diff --git a/src/penguin_calculator/operations.py b/src/penguin_calculator/operations.py
+index 44775fc..778b8d8 100644
+--- a/src/penguin_calculator/operations.py
++++ b/src/penguin_calculator/operations.py
+@@ -1,3 +1,3 @@
+-"""Route entry point for calculator capabilities developed during the workshop."""
+-
+-from fastapi import APIRouter
++from fastapi import APIRouter, HTTPException
++from pydantic import BaseModel
++from decimal import Decimal
+@@ -5,0 +6,14 @@ router = APIRouter()
++
++class CalculateRequest(BaseModel):
++    operation: str
++    left: str
++    right: str
++
++@router.post("/api/calculate")
++async def calculate(request: CalculateRequest):
++    left = Decimal(request.left)
++    right = Decimal(request.right)
++    result = left + right
++    return {"result": str(result)}
++
++

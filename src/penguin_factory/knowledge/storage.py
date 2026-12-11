@@ -135,13 +135,23 @@ class Knowledge:
     async def delete(self, key: UUID) -> bool:
         async with self.db.connection() as conn:
             row = await (await conn.execute(
-                "SELECT name FROM documents WHERE id = %s", (key,)
+                "SELECT name, version FROM documents WHERE id = %s", (key,)
             )).fetchone()
             if row is None:
                 return False
             await conn.execute("SELECT pg_advisory_xact_lock(hashtext(%s))", (row["name"],))
+            fragments = await conn.execute("SELECT digest FROM fragments WHERE document_id = %s", (key,))
+            hashes = sorted({str(record["digest"]) for record in await fragments.fetchall()})
             cursor = await conn.execute("DELETE FROM documents WHERE id = %s", (key,))
             await conn.execute("DELETE FROM outbox WHERE key = %s", (f"parse:{key}",))
+            await conn.execute(
+                """DELETE FROM embeddings e WHERE e.digest = ANY(%s)
+                   AND NOT EXISTS (SELECT 1 FROM fragments f WHERE f.digest = e.digest)""",
+                (hashes,),
+            )
+            if cursor.rowcount and self.settings.data_files:
+                await stage(conn, f"file:remove:{key}:{row['version']}", "data-files", "remove",
+                            {"id": str(key)})
             return cursor.rowcount > 0
 
     async def fragments(self, key: UUID) -> list[Fragment]:

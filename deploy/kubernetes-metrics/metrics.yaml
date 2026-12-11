@@ -1,0 +1,90 @@
+apiVersion: v1
+kind: Service
+metadata: {name: penguin-prometheus}
+spec:
+  selector: {app: penguin-prometheus}
+  ports:
+    - {name: http, port: 9090}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: penguin-prometheus}
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app: penguin-prometheus}
+  template:
+    metadata:
+      labels: {app: penguin-prometheus}
+    spec:
+      automountServiceAccountToken: false
+      securityContext: {fsGroup: 65534}
+      containers:
+        - name: prometheus
+          image: prom/prometheus:v3.7.3
+          args: ["--config.file=/etc/prometheus/prometheus.yml", "--storage.tsdb.retention.time=1d"]
+          ports:
+            - {name: http, containerPort: 9090}
+          readinessProbe:
+            httpGet: {path: /-/ready, port: http}
+          resources:
+            requests: {cpu: 50m, memory: 96Mi}
+            limits: {cpu: "1", memory: 512Mi}
+          volumeMounts:
+            - {name: config, mountPath: /etc/prometheus}
+            - {name: data, mountPath: /prometheus}
+      volumes:
+        - name: config
+          configMap: {name: penguin-prometheus-config}
+        - name: data
+          emptyDir: {sizeLimit: 256Mi}
+---
+apiVersion: v1
+kind: Service
+metadata: {name: penguin-grafana}
+spec:
+  selector: {app: penguin-grafana}
+  ports:
+    - {name: http, port: 3000}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: penguin-grafana}
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app: penguin-grafana}
+  template:
+    metadata:
+      labels: {app: penguin-grafana}
+    spec:
+      automountServiceAccountToken: false
+      securityContext: {fsGroup: 472}
+      containers:
+        - name: grafana
+          image: grafana/grafana:12.3.1
+          ports:
+            - {name: http, containerPort: 3000}
+          env:
+            - {name: GF_AUTH_ANONYMOUS_ENABLED, value: "true"}
+            - {name: GF_AUTH_ANONYMOUS_ORG_ROLE, value: Viewer}
+            - {name: GF_ANALYTICS_REPORTING_ENABLED, value: "false"}
+          readinessProbe:
+            httpGet: {path: /api/health, port: http}
+          resources:
+            requests: {cpu: 50m, memory: 128Mi}
+            limits: {cpu: "1", memory: 768Mi}
+          volumeMounts:
+            - {name: datasource, mountPath: /etc/grafana/provisioning/datasources}
+            - {name: data, mountPath: /var/lib/grafana}
+            - {name: dashboard, mountPath: /var/lib/grafana/dashboards}
+            - {name: dashboard-provider, mountPath: /etc/grafana/provisioning/dashboards}
+      volumes:
+        - name: datasource
+          configMap: {name: penguin-grafana-datasource}
+        - name: dashboard
+          configMap: {name: penguin-grafana-dashboard}
+        - name: dashboard-provider
+          configMap: {name: penguin-grafana-dashboards-provider}
+        - name: data
+          emptyDir: {sizeLimit: 256Mi}

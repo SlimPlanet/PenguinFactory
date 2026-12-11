@@ -1,3 +1,9 @@
+FROM python:3.14.4-slim-bookworm AS tick
+WORKDIR /app
+COPY scripts/tick.py ./scripts/tick.py
+USER 10001
+ENTRYPOINT ["/usr/local/bin/python", "/app/scripts/tick.py", "http://slimfaas-http:5000", "manager", "penguin-qa"]
+
 FROM node:22.20.0-bookworm-slim AS frontend
 WORKDIR /work
 COPY frontend/package*.json ./

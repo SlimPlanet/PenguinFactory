@@ -17,10 +17,12 @@ case "${1:-up}" in
       kind create cluster --name "$cluster" --kubeconfig "$config" --image "$node_image" --wait 120s
     fi
     docker build --target app -t localhost/penguin-app:0.1.0 .
+    docker build --target tick -t localhost/penguin-tick:0.1.0 .
     docker build --target embedding -t localhost/penguin-embedding:0.1.0 .
     docker build -f Dockerfile.llm -t localhost/penguin-llm:0.1.0 .
     kind load docker-image --name "$cluster" \
-      localhost/penguin-app:0.1.0 localhost/penguin-embedding:0.1.0 localhost/penguin-llm:0.1.0
+      localhost/penguin-app:0.1.0 localhost/penguin-tick:0.1.0 \
+      localhost/penguin-embedding:0.1.0 localhost/penguin-llm:0.1.0
     kube apply -k deploy/kubernetes
     kube -n penguin-factory rollout status statefulset/slimfaas --timeout=150s
     kube -n penguin-factory rollout status deployment/api --timeout=150s

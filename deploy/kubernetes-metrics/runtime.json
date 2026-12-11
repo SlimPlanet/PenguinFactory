@@ -1,0 +1,11 @@
+{
+  "title": "Penguin Factory runtime",
+  "uid": "penguin-factory",
+  "schemaVersion": 39,
+  "time": {"from": "now-30m", "to": "now"},
+  "panels": [
+    {"id": 1, "type": "timeseries", "title": "Ready queue items", "gridPos": {"x":0,"y":0,"w":12,"h":8}, "targets":[{"expr":"slimfaas_function_queue_ready_items","legendFormat":"{{function}}"}]},
+    {"id": 2, "type": "timeseries", "title": "Gateway working set (bytes)", "gridPos": {"x":12,"y":0,"w":12,"h":8}, "targets":[{"expr":"process_working_set_bytes or process_resident_memory_bytes","legendFormat":"{{job}}"}]},
+    {"id": 3, "type": "timeseries", "title": "Gateway CPU seconds per second", "gridPos": {"x":0,"y":8,"w":12,"h":8}, "targets":[{"expr":"rate(process_cpu_seconds_total[1m])","legendFormat":"{{job}}"}]}
+  ]
+}

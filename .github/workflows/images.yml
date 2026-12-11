@@ -34,7 +34,7 @@ jobs:
           REVISION: ${{ github.sha }}
         run: |
           prefix="${PREFIX,,}"
-          for target in app embedding; do
+          for target in app embedding tick; do
             docker buildx build --platform linux/arm64,linux/amd64 --target "$target" \
               -t "$prefix/$target:$REVISION" --push .
           done

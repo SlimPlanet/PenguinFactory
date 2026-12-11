@@ -33,3 +33,17 @@ Playwright captured the live embedding worker after requesting a 384-dimensional
 vector on 11 December 2026.
 
 ![SlimFaaS reports the embedding worker running](../evidence/native-infrastructure.png)
+
+For the Kind metrics view, apply the separate metrics manifests and forward
+Grafana to loopback with the workshop kubeconfig.
+
+```sh
+kubectl --kubeconfig .local/kind.kubeconfig --context kind-penguin-workshop \
+  apply -k deploy/kubernetes-metrics
+kubectl --kubeconfig .local/kind.kubeconfig --context kind-penguin-workshop \
+  -n penguin-factory port-forward --address 127.0.0.1 svc/penguin-grafana 3000:3000
+```
+
+Grafana captured the real SlimFaaS metrics on Kind on 11 December 2026.
+
+![Grafana panels populated with SlimFaaS metrics on Kind](../evidence/kind-grafana.png)

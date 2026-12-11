@@ -1,0 +1,6 @@
+{
+  "model": "qwen3-4b",
+  "verified": true,
+  "acceptance_examples": 3,
+  "elapsed_seconds": 37.52925637500084
+}

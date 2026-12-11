@@ -1,0 +1,16 @@
+{
+  "platform": "ARM64 Kind v1.32.2 in Lima on macOS",
+  "model": "Qwen3-4B Q4_K_M",
+  "cold_request_seconds": 7.645896250000078,
+  "warm_first_text_seconds": 0.33237329199982923,
+  "structured_passed": 2,
+  "tool_calls_passed": 3,
+  "idle_observation_seconds": 46.25707058300031,
+  "replicas_after": {
+    "NumberReady": 0,
+    "NumberRequested": 0,
+    "PodType": "Deployment",
+    "Visibility": "Public",
+    "Name": "llm"
+  }
+}

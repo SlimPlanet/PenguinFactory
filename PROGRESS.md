@@ -28,15 +28,26 @@ This file records the tested scope as of 11 December 2026.
   The verified replay explicitly disables thinking in the Qwen chat template.
 - MCP discovery and the real search tool returned engineering provenance.
   Playwright observed the assistant calling that tool and streaming its
-  answer. A2A discovery returned the Product Owner's specification skill.
+  answer. The PO's A2A skill produced a typed specification. The
+  [task](docs/evidence/native-a2a-summary.json) remained blocked because
+  two product decisions still required clarification.
 - The [Copilot SDK file edit](docs/evidence/native-copilot-sdk.json) ran against the
   same local Qwen endpoint. The in-process runtime confirmed `allow-all`.
   The code tool process uses no GitHub identity and only its checkout tools.
-- OpenTelemetry Collector forwarded Python spans to Jaeger. Jaeger returned
-  service and API trace IDs. The staged MLflow profile uses PostgreSQL.
-- ARM64 Kind booted in an isolated Lima VM. SlimFaaS, PostgreSQL, the app image,
-  and embedding image ran in the cluster. Playwright verified the dashboard,
-  workshop, real browser upload, and retrieval against that deployment.
+- The SDK produced a decimal addition candidate in a temporary checkout.
+  The independent verifier passed [three API examples](docs/evidence/native-calculator-sdk.json).
+  Earlier candidates failed startup or route checks. The starter now provides a
+  registered, empty FastAPI router.
+- OpenTelemetry Collector forwarded traces to Jaeger and to MLflow backed
+  by PostgreSQL. Jaeger returned API trace IDs and the MLflow trace table
+  contained collected records. Prometheus returned metrics for all nine
+  SlimFaaS functions, and Grafana served the dedicated dashboard on Kind.
+- ARM64 Kind used an isolated Lima VM. SlimFaaS, PostgreSQL and all model images
+  ran in the cluster. All four Playwright scenarios without a GitHub integration
+  ran successfully in native mode and on Kind. The
+  [Kind model run](docs/evidence/kind-qwen-summary.json) confirmed two structured
+  responses, three tool calls, and a return to zero requested and ready replicas.
+  SlimFaaS also ran the periodic Kubernetes job successfully with its own image.
 - [Screenshots](frontend/public/evidence) came from the live browser checks.
 
 ## Open qualifications
@@ -54,11 +65,12 @@ This file records the tested scope as of 11 December 2026.
 - The native code runner qualifies arithmetic acceptance examples inside a
   network-disabled container. UI-only cards need a separately approved acceptance adapter.
   Kubernetes Developer execution needs its own isolated verifier integration.
-- The first local model image build reached the layer export and ran out of disk
-  in the dedicated Lima VM. Verified runnable model assets are available for
-  both the native demo and the Kubernetes image preparation step.
-- Multi-architecture publication, the full dashboard profile, the full isolated
-  GitHub campaign, and the repeatability rehearsal remain separate gates.
+- The first local model image build ran out of disk. After extending the
+  dedicated Lima disk, the packed ARM64 inference image was loaded and tested on Kind.
+  The explicit metrics-based scale profile can retain a replica on some environments.
+- Multi-architecture publication is tracked by the [image workflow](https://github.com/SlimPlanet/PenguinFactory/actions/runs/48786376784).
+  The full isolated GitHub campaign, UI-only acceptance adapters and a
+  timed clean-environment rehearsal remain open.
 
 No paid model provider was configured. The Apple Silicon reference
 workstation had 48 GiB RAM. Lower-memory boundaries and an always-on resource

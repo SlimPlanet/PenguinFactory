@@ -1,0 +1,11 @@
+{
+  "task_id": "a625d770-ef9c-4de7-b2fd-d8e6c691ec69",
+  "definition_of_ready": false,
+  "questions": [
+    "How should decimal strings with different scales be handled during addition?",
+    "What is the expected format for error responses when invalid decimal strings are provided?"
+  ],
+  "references": [
+    "calculator-engineering.md v1 fragment 0: Defines Decimal transport and error shape"
+  ]
+}

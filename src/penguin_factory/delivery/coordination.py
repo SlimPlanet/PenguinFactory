@@ -72,17 +72,28 @@ class Coordination:
             async with self.ledger.db.connection() as conn:
                 await conn.execute("UPDATE cards SET a2a_task_id = %s WHERE item_id = %s",
                                    (task_id, remote.id))
+            await self.ledger.report(card, f"Le PO a soumis la tâche A2A avec {len(evidence)} sources.")
             return True
         try:
             proposal = await self.specifier.result(task_id)
         except (RuntimeError, ValueError):
-            failed = await self.ledger.transition(card, State.FAILED, detail="A2A specification failed")
+            failed = await self.ledger.transition(
+                card, State.FAILED, detail="La tâche A2A n’a pas rendu de spécification exploitable.",
+            )
             await self.github.move(field, failed.item_id, failed.state)
             return True
         if proposal is None:
             return False
         state = State.TO_REVIEW if proposal.ready() else State.BLOCKED
-        updated = await self.ledger.transition(card, state, spec=proposal)
+        summary = (f"Le PO a préparé {len(proposal.calculator_examples)} cas d’acceptation "
+                   f"et cité {len(proposal.references)} référence(s).")
+        if state == State.TO_REVIEW:
+            summary += " La spécification attend une validation humaine."
+        elif proposal.questions:
+            summary += f" {len(proposal.questions)} question(s) attendent une réponse."
+        else:
+            summary += " Des critères de préparation restent à compléter."
+        updated = await self.ledger.transition(card, state, spec=proposal, detail=summary)
         await self._write_spec(updated, remote)
         await self.github.move(field, remote.id, state)
         return True
@@ -128,17 +139,24 @@ class Coordination:
                 card = await self.ledger.get(remote.id)
                 if not card or not card.pull_number or not card.head_sha:
                     continue
+                head_sha = card.head_sha
                 pull = await self.github.pull(card.pull_number)
-                if card.state in {State.TESTING, State.REVIEW} and pull.head["sha"] != card.head_sha:
+                if card.state in {State.TESTING, State.REVIEW} and pull.head["sha"] != head_sha:
                     card = await self.ledger.transition(
-                        card, State.FAILED, detail="PR head changed after testing",
+                        card, State.FAILED,
+                        detail="Le commit de la PR a changé depuis la dernière vérification.",
                     )
                 if card.state == State.TESTING:
-                    result = verdict(await self.github.checks(str(card.head_sha)), self.settings.checks)
+                    result = verdict(await self.github.checks(head_sha), self.settings.checks)
                     if result == "waiting":
                         continue
                     target = State.REVIEW if result == "passed" else State.FAILED
-                    card = await self.ledger.transition(card, target, detail=f"GitHub Actions {result}")
+                    checks = ", ".join(self.settings.checks)
+                    outcome = "a confirmé les contrôles" if result == "passed" else "a détecté un échec"
+                    detail = f"Le QA {outcome} sur le commit {head_sha[:8]} ({checks})."
+                    if result == "passed":
+                        detail += f" La PR #{card.pull_number} attend une revue humaine."
+                    card = await self.ledger.transition(card, target, detail=detail)
                 if card.state == State.REVIEW and pull.merged_at:
                     card = await self.ledger.transition(card, State.DONE)
                 if card.state in {State.REVIEW, State.DONE, State.FAILED} and remote.status != card.state:

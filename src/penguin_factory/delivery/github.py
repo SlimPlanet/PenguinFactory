@@ -1,3 +1,4 @@
+from collections.abc import Callable
 from typing import Any
 from urllib.parse import urlsplit
 from uuid import UUID
@@ -208,33 +209,52 @@ class GitHub:
 
     async def specification_matches(self, issue: Issue, specification: Specification) -> bool:
         body = specification.issue_body(issue.brief).strip()
-        if issue.body.strip() == body:
-            return True
+        return (issue.body.strip() == body
+                or await self._has_comment(issue.number, lambda text: text.strip() == body))
+
+    async def _has_comment(self, issue_number: int, matches: Callable[[str], bool]) -> bool:
         for page in range(1, 21):
             if self.mcp is not None:
                 comments = await self.mcp.call("issue_read", {
-                    **self._repository_arguments(), "method": "get_comments", "issue_number": issue.number,
+                    **self._repository_arguments(), "method": "get_comments", "issue_number": issue_number,
                     "perPage": 100, "page": page,
                 })
             else:
                 comments = await self.request(
-                    "GET", f"{self.repo}/issues/{issue.number}/comments",
+                    "GET", f"{self.repo}/issues/{issue_number}/comments",
                     params={"per_page": 100, "page": page},
                 )
-            if any((comment.get("body") or "").strip() == body for comment in comments):
+            if any(matches(comment.get("body") or "") for comment in comments):
                 return True
             if len(comments) < 100:
                 return False
         raise RuntimeError("Comment reconciliation exceeded the workshop repository budget")
+
+    async def add_comment(self, issue_number: int, body: str) -> None:
+        if self.mcp is not None:
+            await self.mcp.call("add_issue_comment", {
+                **self._repository_arguments(), "issue_number": issue_number, "body": body,
+            })
+        else:
+            await self.request("POST", f"{self.repo}/issues/{issue_number}/comments", json={"body": body})
+
+    async def notify_activity(self, event: dict[str, Any]) -> None:
+        if not self.configured:
+            raise RuntimeError("GitHub is unavailable for the activity notification")
+        marker = f"<!-- penguin-activity:{event['notification_id']} -->"
+        issue_number: int = event["issue_number"]
+        if await self._has_comment(issue_number, lambda text: marker in text):
+            return
+        previous, state = event["previous_state"], event["state"]
+        heading = f"{previous} → {state}" if previous and previous != state else state
+        await self.add_comment(issue_number, f"**{heading}**\n\n{event['message']}\n\n{marker}")
 
     async def publish_specification(self, issue: Issue, specification: Specification) -> None:
         if await self.specification_matches(issue, specification):
             return
         body = specification.issue_body(issue.brief).strip()
         if self.mcp is not None:
-            await self.mcp.call("add_issue_comment", {
-                **self._repository_arguments(), "issue_number": issue.number, "body": body,
-            })
+            await self.add_comment(issue.number, body)
             return
         path = f"{self.repo}/issues/{issue.number}"
         try:
@@ -242,7 +262,7 @@ class GitHub:
         except httpx.HTTPStatusError as error:
             if error.response.status_code not in {403, 405}:
                 raise
-            await self.request("POST", f"{path}/comments", json={"body": body})
+            await self.add_comment(issue.number, body)
 
     async def pull_for_branch(self, branch: str) -> Pull | None:
         owner = self.settings.repository.split("/")[0]

@@ -26,6 +26,8 @@ class ModelsSettings(StrictSettingsModel):
     llm_url: str
     llm_name: str
     llm_key: SecretStr = SecretStr("local")
+    code_llm_url: str | None = None
+    code_llm_name: str | None = None
     embedding_name: str
     embedding_path: Path
     threads: Positive

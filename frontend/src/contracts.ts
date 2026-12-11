@@ -55,6 +55,8 @@ export interface Activity {
     readonly state: string;
     readonly trace_id: string | null;
     readonly created_at: string;
+    readonly previous_state: string | null;
+    readonly message: string | null;
   }[];
   readonly queue: {
     readonly worker: string;

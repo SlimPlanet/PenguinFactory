@@ -216,7 +216,8 @@ function Chat({ client }: { client: FactoryClient }) {
 }
 
 function FactoryBoard({ client, config }: { client: FactoryClient; config: Runtime | null }) {
-  const board = useData<Card[]>(client.board, []);
+  const board = useData<Card[]>(client.board, [], config?.github ? 15 : undefined);
+  const activity = useData<Activity>(client.activity, { events: [], queue: [] }, 8);
   const [error, setError] = useState("");
   const [issue, setIssue] = useState<number | null>(null);
   const [busy, setBusy] = useState(false);
@@ -258,7 +259,8 @@ function FactoryBoard({ client, config }: { client: FactoryClient; config: Runti
           <article className="board__card" key={card.id}>
             <a href={card.content.url}>#{card.content.number} {card.content.title}</a>
             <details><summary>Read brief and specification</summary><p>{card.specification ?? card.content.body}</p></details>
-            {card.execution?.detail && <p>{card.execution.detail}</p>}
+            <CardActivity events={activity.data.events.filter(event => event.item_id === card.id && event.message)}
+              fallback={card.execution?.detail} />
             {card.execution?.pull_number && <a href={`${config?.repository}/pull/${card.execution.pull_number}`}>Pull request #{card.execution.pull_number}</a>}
             {card.execution?.head_sha && <a href={`${config?.repository}/commit/${card.execution.head_sha}/checks`}>CI checks</a>}
             {stage === "To Review" && <button type="button" disabled={busy} onClick={() => void approve(card.id)}>Approve specification</button>}
@@ -266,6 +268,18 @@ function FactoryBoard({ client, config }: { client: FactoryClient; config: Runti
         )}
       </section>,
     )}</div>
+  </>;
+}
+
+function CardActivity({ events, fallback }: { events: Activity["events"]; fallback?: string | null }) {
+  const latest = events[0]?.message ?? fallback;
+  return <>
+    {latest && <p aria-live="polite">{latest}</p>}
+    {events.length > 1 && <details className="board__activity"><summary>Activité de la carte</summary>
+      <ol>{events.map(event =>
+        <li key={event.id}><strong>{transitionLabel(event)}</strong><p>{event.message}</p></li>,
+      )}</ol>
+    </details>}
   </>;
 }
 
@@ -297,11 +311,17 @@ function Observability({ client, config }: { client: FactoryClient; config: Runt
     ].map(([label, url, detail]) => <a className="panel" key={label} href={url}><strong>{label} ↗</strong><small>{detail}</small></a>)}</div>}
     <section className="panel"><h2>Card transitions</h2>
       {activity.data.events.length ? <ul className="events">{activity.data.events.map(event => <li key={event.id}>
-        <strong>{event.state}</strong> <time dateTime={event.created_at}>{new Date(event.created_at).toLocaleString()}</time>
+        <strong>{transitionLabel(event)}</strong> {event.message && <span>{event.message}</span>}
+        <time dateTime={event.created_at}>{new Date(event.created_at).toLocaleString()}</time>
         {event.trace_id && config && <a href={`${config.jaeger}/trace/${event.trace_id}`}>Trace ↗</a>}
       </li>)}</ul> : <Empty>No card transitions recorded.</Empty>}
     </section>
   </>;
+}
+
+function transitionLabel(event: Activity["events"][number]) {
+  return event.previous_state && event.previous_state !== event.state
+    ? `${event.previous_state} → ${event.state}` : event.state;
 }
 
 function App({ client }: { client: FactoryClient }) {

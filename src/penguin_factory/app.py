@@ -347,7 +347,7 @@ def create_app(settings: AppSettings, path: str) -> FastAPI:
     elif settings.role == "manager":
         @app.post("/tick")
         async def tick() -> dict[str, int]:
-            jobs = await outbox.dispatch()
+            jobs = await outbox.dispatch(github.notify_activity)
             if not github.configured:
                 return {"dispatched": jobs}
             return {"dispatched": jobs, "specified": await coordination.specify(),

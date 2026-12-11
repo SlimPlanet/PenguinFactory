@@ -40,6 +40,17 @@ calls those tools directly with HTTP POST using the configured GitHub credential
 GitHub Projects continues to use GraphQL over POST, and Git publishes branches.
 The code-generation SDK runs under its own configuration.
 
+The Factory records each workflow transition and the agents' progress in the
+card timeline. It also queues an issue comment for each entry, using a stable
+identifier to recognise a published reply on delivery retries. Comment delivery
+and development work have separate outbox entries.
+
+The SDK generates the calculator module as a structured response. The developer
+applies safe Ruff formatting, then checks lint and the approved HTTP examples in
+the isolated container. Local Pyright must also pass before publication. A repair
+attempt receives the verifier's diagnostics. To use a separate coding model, set
+`PENGUIN__MODELS__CODE_LLM_URL` and `PENGUIN__MODELS__CODE_LLM_NAME`.
+
 After diagnosing a failed coding attempt, use the same campaign settings and
 run `PYTHONPATH=src uv run --locked python scripts/retry-development.py ISSUE_NUMBER`.
 The command requires the exact reviewed specification and checks that no

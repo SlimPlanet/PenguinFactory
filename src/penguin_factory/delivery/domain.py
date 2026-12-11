@@ -38,6 +38,20 @@ TRANSITIONS: dict[State, frozenset[State]] = {
     State.FAILED: frozenset(),
 }
 
+STATE_MESSAGES: dict[State, str] = {
+    State.BACKLOG: "L’issue est inscrite dans le projet. Le PO va analyser le besoin.",
+    State.SPECIFICATION: "Le PO recherche les règles du projet et prépare les critères d’acceptation.",
+    State.TO_REVIEW: "Le PO a publié la spécification. Une validation humaine est attendue.",
+    State.READY: "La spécification publiée a été approuvée. Le développement peut démarrer.",
+    State.QUEUED: "Le gestionnaire a mis le développement en file d’attente.",
+    State.CODING: "Le développeur ouvre une copie de travail et lance le SDK avec le modèle local.",
+    State.TESTING: "Le candidat a passé la vérification isolée. La CI analyse le commit de la PR.",
+    State.REVIEW: "Les contrôles CI requis sont passés. La PR attend une revue humaine.",
+    State.DONE: "Le QA a constaté la fusion de la PR.",
+    State.BLOCKED: "Le workflow attend une clarification ou une validation.",
+    State.FAILED: "Le workflow s’est arrêté après un échec. Consultez le dernier diagnostic.",
+}
+
 
 class CalculatorExample(BaseModel):
     model_config = ConfigDict(extra="forbid")

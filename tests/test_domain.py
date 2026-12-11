@@ -86,7 +86,9 @@ async def test_specification_reply_reconciles_and_revalidates_exact_content() ->
 
 
 async def test_mcp_specification_uses_only_posts_and_reconciles_the_comment() -> None:
-    settings = load_settings().github.model_copy(update={"token": SecretStr("test"), "mcp_enabled": True})
+    settings = load_settings().github.model_copy(update={
+        "token": SecretStr("test"), "mcp_enabled": True, "project_id": "test-project",
+    })
     issue = Issue.model_validate({
         "id": "issue", "number": 1, "title": "Addition", "body": "Original brief", "url": "https://example.com",
         "repository": {"nameWithOwner": settings.repository},
@@ -122,6 +124,13 @@ async def test_mcp_specification_uses_only_posts_and_reconciles_the_comment() ->
         await github.publish_specification(issue, specification)
         assert comments == [{"body": specification.issue_body(issue.brief)}]
         assert await github.specification_matches(issue, specification)
+        message = "Le gestionnaire a mis le développement en file d’attente."
+        event = {"issue_number": issue.number, "notification_id": "test-event", "previous_state": "Ready",
+                 "state": "Queued", "message": message}
+        await github.notify_activity(event)
+        await github.notify_activity(event)
+        assert len(comments) == 2
+        assert comments[1]["body"].startswith("**Ready → Queued**\n\n" + message)
 
 
 @pytest.mark.parametrize(("status", "conclusion", "expected"), [

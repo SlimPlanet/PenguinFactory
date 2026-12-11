@@ -1,4 +1,5 @@
 import asyncio
+from collections.abc import Awaitable, Callable
 from typing import Any
 from uuid import UUID, uuid4
 
@@ -97,7 +98,7 @@ class Outbox:
         self.gateway = gateway
         self.settings = settings
 
-    async def dispatch(self) -> int:
+    async def dispatch(self, notify: Callable[[dict[str, Any]], Awaitable[None]]) -> int:
         async with self.db.connection() as conn:
             records = await conn.execute(
                 """UPDATE outbox SET attempts = attempts + 1, lease_id = %s,
@@ -111,12 +112,15 @@ class Outbox:
                  self.settings.queue_batch),
             )
             pending = [Delivery.model_validate(row) for row in await records.fetchall()]
+        pending.sort(key=lambda job: job.body.get("event_id", 0) if job.worker == "github-activity" else 0)
         delivered = 0
         for record in pending:
             try:
                 with from_traceparent(record.traceparent):
                     if record.worker == "penguin-activity":
                         await self.gateway.publish(record.worker, record.route, record.body)
+                    elif record.worker == "github-activity":
+                        await notify(record.body)
                     elif record.worker == "data-files":
                         await self.gateway.remove_file(UUID(record.body["id"]))
                     else:

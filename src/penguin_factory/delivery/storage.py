@@ -1,6 +1,6 @@
 from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
-from uuid import UUID
+from uuid import UUID, uuid4
 
 from psycopg.types.json import Jsonb
 from pydantic import BaseModel
@@ -8,7 +8,7 @@ from pydantic import BaseModel
 from ..database import Connection, Database
 from ..gateway import stage
 from ..telemetry import trace_id
-from .domain import TRANSITIONS, Specification, State
+from .domain import STATE_MESSAGES, TRANSITIONS, Specification, State
 from .github import GitHub, ProjectCard
 
 
@@ -54,11 +54,15 @@ class Ledger:
 
     async def register(self, remote: ProjectCard) -> Card:
         async with self.db.connection() as conn:
-            await conn.execute(
+            inserted = await conn.execute(
                 """INSERT INTO cards (item_id, issue_number, state) VALUES (%s, %s, %s)
-                   ON CONFLICT (item_id) DO NOTHING""",
+                   ON CONFLICT (item_id) DO NOTHING RETURNING *""",
                 (remote.id, remote.content.number, State.BACKLOG),
             )
+            if row := await inserted.fetchone():
+                card = Card.model_validate(row)
+                await self._record_state(conn, card)
+                return card
         card = await self.get(remote.id)
         assert card is not None
         return card
@@ -83,11 +87,12 @@ class Ledger:
             row = await cursor.fetchone()
             if row is None:
                 raise ConcurrentUpdate(card.item_id)
-            await self._record_state(conn, card.item_id, state)
+            updated = Card.model_validate(row)
+            await self._record_state(conn, updated, previous=card.state, message=detail)
             if state == State.QUEUED:
                 await stage(conn, f"developer:{card.item_id}", "developer", "work",
                             {"item_id": card.item_id})
-            return Card.model_validate(row)
+            return updated
 
     async def retry_development(self, card: Card) -> Card:
         if card.state != State.FAILED or card.spec is None or card.reviewed_hash != card.spec.fingerprint():
@@ -105,18 +110,33 @@ class Ledger:
             if row is None:
                 raise ConcurrentUpdate(card.item_id)
             await conn.execute("DELETE FROM outbox WHERE key = %s", (f"developer:{card.item_id}",))
-            await self._record_state(conn, card.item_id, State.READY)
-            return Card.model_validate(row)
+            updated = Card.model_validate(row)
+            await self._record_state(
+                conn, updated, previous=card.state,
+                message="Le développeur reprend la même issue avec la spécification déjà approuvée.",
+            )
+            return updated
 
-    async def _record_state(self, conn: Connection, item_id: str, state: State) -> None:
+    async def report(self, card: Card, message: str) -> None:
+        async with self.db.connection() as conn:
+            await self._record_state(conn, card, previous=card.state, message=message)
+
+    async def _record_state(
+        self, conn: Connection, card: Card, *, previous: State | None = None, message: str | None = None,
+    ) -> None:
         current_trace = trace_id()
+        message = message or STATE_MESSAGES[card.state]
         event = await (await conn.execute(
-            "INSERT INTO card_events (item_id, state, trace_id) VALUES (%s, %s, %s) RETURNING id",
-            (item_id, state, current_trace),
+            """INSERT INTO card_events (item_id, state, trace_id, previous_state, message)
+               VALUES (%s, %s, %s, %s, %s) RETURNING id""",
+            (card.item_id, card.state, current_trace, previous, message),
         )).fetchone()
         assert event is not None
-        await stage(conn, f"event:{item_id}:{event['id']}", "penguin-activity", "card",
-                    {"item_id": item_id, "state": state, "trace_id": current_trace})
+        payload = {"item_id": card.item_id, "state": card.state, "previous_state": previous,
+                   "issue_number": card.issue_number, "trace_id": current_trace, "message": message}
+        await stage(conn, f"event:{card.item_id}:{event['id']}", "penguin-activity", "card", payload)
+        await stage(conn, f"comment:{card.item_id}:{event['id']}", "github-activity", "comment",
+                    {**payload, "event_id": event["id"], "notification_id": str(uuid4())})
 
     async def create_need(self, github: GitHub, key: UUID, title: str, body: str) -> int:
         async with self.lock(f"issue:{key}") as locked:

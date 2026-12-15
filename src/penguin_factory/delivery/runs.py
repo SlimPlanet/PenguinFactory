@@ -91,8 +91,11 @@ class Development:
         async with self.ledger.db.connection() as conn:
             rows = await (
                 await conn.execute(
-                    """SELECT DISTINCT item_id FROM development_runs WHERE finished_at IS NULL
-                   OR (status = 'stopped' AND finished_at > now() - interval '1 hour')"""
+                    """SELECT item_id, array_agg(job_id) FILTER (WHERE status IN ('failed', 'stopped'))
+                              AS cancelled
+                       FROM development_runs WHERE finished_at IS NULL
+                       OR (status IN ('failed', 'stopped') AND finished_at > now() - interval '1 hour')
+                       GROUP BY item_id"""
                 )
             ).fetchall()
         if not rows:
@@ -101,6 +104,14 @@ class Development:
         field, board = await self.github.board()
         for row in rows:
             item = row["item_id"]
+            # A retry may already be active while a previous cancellation awaits delivery.
+            cancelled: list[str] = row["cancelled"] or []
+            for job in cancelled:
+                if job in jobs and jobs[job] not in {"Failed", "Succeeded"}:
+                    try:
+                        await self.gateway.stop_code(job)
+                    except httpx.HTTPError:
+                        logger.warning("Job %s fenced, deletion pending", job)
             remote = next((entry for entry in board if entry.id == item), None)
             async with self.ledger.lock(item) as held:
                 if not held:
@@ -110,14 +121,12 @@ class Development:
                     card = await self.ledger.get(item)
                     if run and card and remote:
                         await self._process(run, card, remote, field, jobs)
-                    elif not run and card:
-                        history = await self.ledger.history(item)
-                        if history and history[0]["status"] == "stopped":
-                            job = str(history[0]["job_id"])
-                            if job in jobs:
-                                await self.gateway.stop_code(job)
-                            if remote and card.state == State.FAILED and remote.status != card.state:
-                                await self.github.move(field, item, card.state)
+                    elif not run and card and remote and card.state in {State.FAILED, State.READY}:
+                        # The database commits before the GitHub move, which can fail independently.
+                        if remote.status != card.state and remote.status in {
+                            State.FAILED, State.READY, State.QUEUED, State.CODING,
+                        }:
+                            await self.github.move(field, item, card.state)
                 except (RuntimeError, ValueError, httpx.HTTPError) as error:
                     # Re-read the remote branch and PR on the next tick after an ambiguous write.
                     logger.warning("Development reconciliation %s: %s", item, type(error).__name__)
@@ -173,6 +182,15 @@ class Development:
             if jobs.get(run.job_id or "") in {"Failed", "ImagePullBackOff"}:
                 await self._fail(run, card, field, "Job failed after verification")
             elif not jobs.get(run.job_id or ""):
+                # The Jobs list can lag the database by one reconciliation cycle.
+                pending = "Awaiting SlimFaas completion receipt"
+                if run.diagnostic != pending:
+                    async with self.ledger.db.connection() as conn:
+                        await conn.execute(
+                            "UPDATE development_runs SET diagnostic = %s WHERE id = %s",
+                            (pending, run.id),
+                        )
+                    return
                 await self._fail(
                     run, card, field, "Job receipt unavailable. Verify again before publication."
                 )

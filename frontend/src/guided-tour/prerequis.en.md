@@ -16,3 +16,5 @@ uv --version
 ```
 
 Check for Python 3.14, Node 26 and the Docker engine version. If Docker does not respond, open Docker Desktop or start the engine, then check `docker context show`.
+
+If your network uses a TLS proxy, you can place its public PEM root certificate in `deploy/certificates/workshop.crt` before building Docker or Kind images. Use the certificate provided by your organization. Never copy a private key.

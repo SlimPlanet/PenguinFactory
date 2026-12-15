@@ -12,7 +12,9 @@ COPY frontend/ .
 RUN npm run build
 
 FROM python:3.14.10-slim-bookworm AS python-base
-RUN pip install --no-cache-dir uv==0.13.15
+COPY deploy/certificates/ /usr/local/share/ca-certificates/
+RUN update-ca-certificates && pip install --no-cache-dir uv==0.13.15
+ENV SSL_CERT_FILE=/etc/ssl/certs/ca-certificates.crt UV_SYSTEM_CERTS=true
 ENV PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1
 WORKDIR /app
 COPY pyproject.toml uv.lock ./
@@ -38,9 +40,10 @@ COPY --from=frontend /usr/local/bin/node /usr/local/bin/node
 COPY scripts/install-copilot-runtime.sh ./scripts/
 COPY models/runtime/ ./models/runtime/
 RUN sed -i 's|http://|https://|g' /etc/apt/sources.list.d/debian.sources \
-    && apt-get update && apt-get install -y --no-install-recommends git curl perl \
+    && apt-get update && apt-get install -y --no-install-recommends git curl perl libatomic1 \
     && rm -rf /var/lib/apt/lists/* \
     && uv sync --locked --group code --no-python-downloads \
+    && node --version && .venv/bin/pyright --version \
     && ./scripts/install-copilot-runtime.sh \
     && chown -R 10001:0 .local
 ENV PENGUIN_PROFILE=kubernetes PENGUIN__ROLE=developer PENGUIN__DELIVERY__REMOTE_VERIFIER=true \

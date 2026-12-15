@@ -3,7 +3,7 @@
 Dans **Software Factory → New need**, indiquez le titre **Addition décimale**. Copiez le texte suivant dans **Brief** puis cliquez une seule fois sur **Create GitHub card**.
 
 ```text
-Implémenter uniquement l'addition décimale. POST /api/calculate reçoit operation=add, left et right sous forme de chaînes décimales signées. Retourner result sous forme de chaîne exacte, en gardant le plus grand nombre de décimales des opérandes, zéros compris. Cas approuvés : 0.1 + 0.2 donne 0.3, 1.20 + 2.3 donne 3.50 et -2.5 + 0.5 donne -2.0. Pour abc + 1, retourner HTTP 422 et detail.code=invalid_decimal. Citer les règles d'ingénierie.
+Implémenter uniquement l'addition décimale. POST /api/calculate reçoit operation=add, left et right sous forme de chaînes décimales signées. Retourner result sous forme de chaîne exacte, en gardant le plus grand nombre de décimales des opérandes, zéros compris. Vérifier que 0.1 + 0.2 donne 0.3, 1.20 + 2.3 donne 3.50 et -2.5 + 0.5 donne -2.0. Pour abc + 1, retourner HTTP 422 et detail.code=invalid_decimal. Citer les règles d'ingénierie.
 ```
 
 ```sh

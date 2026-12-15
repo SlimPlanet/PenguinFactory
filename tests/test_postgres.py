@@ -144,7 +144,9 @@ async def test_job_stop_retry_and_replayed_receipt_are_fenced() -> None:
         if request.method == "DELETE":
             deleted.append(request.url.path)
             return httpx.Response(200)
-        return httpx.Response(200, json=[{"Id": str(len(submitted)), "Status": "Running"}])
+        return httpx.Response(200, json=[
+            {"Id": str(i + 1), "Status": "Running"} for i in range(len(submitted))
+        ])
 
     async with db.pool, httpx.AsyncClient(transport=httpx.MockTransport(transport)) as client:
         await db.migrate(Path("migrations"))
@@ -165,9 +167,13 @@ async def test_job_stop_retry_and_replayed_receipt_are_fenced() -> None:
             await controller.control(item, "retry", first)
             approved = await ledger.get(item)
             assert approved and approved.state == State.READY
+            remote.status = State.FAILED  # Simulate a lost GitHub move following the local commit.
+            await controller.reconcile()
+            assert remote.status == State.READY
             await ledger.transition(approved, State.QUEUED)
             await controller.reconcile()
             assert len(set(submitted)) == 2
+            assert deleted == ["/job/penguin-developer/1"] * 3
             with pytest.raises(ValueError):
                 await controller.control(item, "stop", first)
             async with db.connection() as conn:

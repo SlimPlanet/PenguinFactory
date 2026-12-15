@@ -17,7 +17,7 @@ function step(id: string) {
 }
 const steps = ["prerequis","depot","projet","lancer","architecture","knowledge","exercice","agents","jobs","factory","calculator","logs"].map(step);
 function chapter(id: string, title: string, minutes: number, ids: string[]) {
-  const content = ids.map(step).map(entry => "## " + entry.title + "\n" + entry.content).join("\n\n");
+  const content = ids.map(step).map(entry => ids.length === 1 ? entry.content : "## " + entry.title + "\n" + entry.content).join("\n\n");
   return {id, title, minutes, content};
 }
 const chapters = guide ? steps : [
@@ -97,6 +97,9 @@ function Workshop() {
         <div><p className="eyebrow">{guide ? t("De zéro à ma première application", "From zero to my first app") : entry.minutes + " min"}</p>
         <h1>{entry.title}</h1></div>
       </div>
+      {!guide && index === 0 && <p>{t("Avant les commandes, ", "Before running the commands, ")}
+        <a href="#install">{t("installez et démarrez la Factory", "install and start the Factory")}</a>
+        {t(" puis revenez ici avec BASE configuré.", " and come back here with BASE set.")}</p>}
       <article key={entry.id} ref={article} className="workshop__content panel"
         dangerouslySetInnerHTML={{__html: marked.parse(entry.content, {async:false})}}/>
       <footer>

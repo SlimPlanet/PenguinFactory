@@ -71,6 +71,13 @@ jobs:
       - name: Install Kind
         if: matrix.mode == 'kubernetes'
         run: go install sigs.k8s.io/kind@v0.30.0
+      - name: Check the developer image and isolated verifier
+        if: matrix.mode == 'docker'
+        run: |
+          ./scripts/build-code-worker.sh docker
+          docker build --target developer -t localhost/penguin-developer:0.1.0 .
+          docker run --rm --entrypoint /app/.venv/bin/python localhost/penguin-developer:0.1.0 \
+            -c 'from penguin_factory.settings import load_settings; cfg = load_settings().delivery; assert cfg.remote_verifier and cfg.copilot_runtime.is_file()'
       - env:
           MODE: ${{ matrix.mode }}
         run: scripts/test-deployment.sh "$MODE"

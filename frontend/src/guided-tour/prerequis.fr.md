@@ -16,3 +16,5 @@ uv --version
 ```
 
 Vérifiez Python 3.14, Node 26 et le numéro de version du moteur Docker. Si Docker ne répond pas, ouvrez Docker Desktop ou démarrez le moteur, puis vérifiez `docker context show`.
+
+Si votre réseau utilise un proxy TLS, vous pouvez placer son certificat racine public au format PEM dans `deploy/certificates/workshop.crt` avant la construction des images Docker ou Kind. Utilisez le certificat fourni par votre organisation. Ne copiez aucune clé privée.

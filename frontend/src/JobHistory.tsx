@@ -47,7 +47,8 @@ export function JobHistory({card, busy, onControl}: Props) {
     {latest && !latest.finished_at && latest.status !== "publishing" &&
       <button disabled={busy} onClick={() => onControl("stop", latest.id)}>Arrêter</button>}
     {retry && <button disabled={busy} onClick={() => onControl("retry", latest?.id ?? null)}>Relancer</button>}
-    {card.runs.length > 0 && <details><summary>Tentatives ({card.runs.length})</summary>
+    {card.runs.length > 0 && <details onToggle={event => { if (!event.currentTarget.open) setLogs(null); }}>
+      <summary>Tentatives ({card.runs.length})</summary>
       {card.runs.map(run => <section key={run.id}>
         <strong>{run.status}</strong> · {new Date(run.created_at).toLocaleString()}
         {run.job_id && <>

@@ -1,3 +1,4 @@
+import asyncio
 from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime, timedelta
 from uuid import uuid4
@@ -106,12 +107,32 @@ class Peer[T: BaseModel]:
         self.output = output
         self.agent = A2AClient(agent=f"{self.url}/", http_client=client)
 
+    async def _read[R](self, read: Callable[[], Awaitable[R]]) -> R:
+        # A replica can be retiring at the time SlimFaas routes a read. Never replay a submission.
+        for delay in (1, 2, 4):
+            try:
+                return await read()
+            except httpx.HTTPStatusError as error:
+                if error.response.status_code not in (502, 503):
+                    raise
+            except UnexpectedResponseError as error:
+                if error.status_code not in (502, 503):
+                    raise
+            except (httpx.ConnectError, httpx.RemoteProtocolError):
+                pass
+            await asyncio.sleep(delay)
+        return await read()
+
     async def submit(
         self, text: str, *, sender: str, context: str | None = None,
         on_receipt: Callable[[str], Awaitable[None]] | None = None,
     ) -> str:
-        discovery = await self.client.get(f"{self.url}/.well-known/agent-card.json")
-        discovery.raise_for_status()
+        async def discover() -> httpx.Response:
+            response = await self.client.get(f"{self.url}/.well-known/agent-card.json")
+            response.raise_for_status()
+            return response
+
+        discovery = await self._read(discover)
         card = agent_card_ta.validate_json(discovery.content)
         if self.skill not in {skill["id"] for skill in card["skills"]}:
             raise RuntimeError(f"Missing A2A skill {self.skill}")
@@ -142,7 +163,7 @@ class Peer[T: BaseModel]:
 
     async def result(self, key: str) -> tuple[str, T] | None:
         try:
-            response = await self.agent.get_task(key)
+            response = await self._read(lambda: self.agent.get_task(key))
         except UnexpectedResponseError as error:
             raise RuntimeError("A2A task could not be retrieved") from error
         if "result" not in response or response["result"]["id"] != key:
@@ -163,4 +184,9 @@ class Peer[T: BaseModel]:
                             return task["context_id"], self.output.model_validate(data["result"])
                 raise RuntimeError("A2A task returned no structured artifact")
             case _:
-                raise RuntimeError(f"A2A task for {self.skill} failed")
+                details = [
+                    part["text"] for message in task.get("history", []) if message.get("role") == "agent"
+                    for part in message["parts"] if "text" in part
+                ]
+                detail = f" ({details[-1][:160]})" if details and self.skill == "review" else ""
+                raise RuntimeError(f"A2A task for {self.skill} failed{detail}")

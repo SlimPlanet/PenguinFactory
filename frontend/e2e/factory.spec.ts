@@ -33,7 +33,9 @@ test("documents are deduplicated and retrieved with source provenance", async ({
   }
   await expect.poll(async () => {
     const response = await request.post(`${gateway}/function/manager/tick`);
-    expect(response.ok()).toBe(true);
+    // A scheduled Manager replica may be shutting down between discovery and the tick.
+    if ([502, 503].includes(response.status())) return false;
+    await expect(response).toBeOK();
     const docs = await (await request.get("api/documents")).json() as
       { id: string; name: string; indexed: number; fragments: number }[];
     const matching = docs.filter(doc => doc.name === filename);

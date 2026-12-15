@@ -1,3 +1,4 @@
+import json
 from pathlib import Path
 from unittest.mock import AsyncMock
 from uuid import uuid4
@@ -63,6 +64,25 @@ def test_reviewer_cannot_remove_examples_or_silently_change_expected_results() -
     draft.calculator_examples.clear()
     revision.calculator_examples.clear()
     assert not reconcile_specification(revision, revision).ready()
+
+
+async def test_task_read_recovers_from_a_retiring_replica() -> None:
+    requests: list[str] = []
+
+    def respond(request: httpx.Request) -> httpx.Response:
+        body = json.loads(request.content)
+        requests.append(body["method"])
+        if len(requests) == 1:
+            return httpx.Response(503)
+        return httpx.Response(200, json={
+            "jsonrpc": "2.0", "id": body["id"],
+            "result": {"id": "draft", "contextId": "thread", "status": {"state": "working"}},
+        })
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(respond)) as http:
+        peer = Peer("http://po", http, "specification", Specification)
+        assert await peer.result("draft") is None
+        assert requests == ["tasks/get", "tasks/get"]
 
 
 @pytest.mark.integration
@@ -143,6 +163,9 @@ async def test_two_a2a_agents_revise_in_one_context_before_human_approval() -> N
                 assert "Keep trailing zeros?" in str(await po_store.load_context(context))
                 assert await dev_store.load_context(context) is None
                 assert await manager.specify() == 0 and len(published) == 1
+                invalid = await reviewer.submit("invalid", sender="manager", context=context)
+                with pytest.raises(RuntimeError, match="Draft retrieval failed with ValueError"):
+                    await reviewer.result(invalid)
                 blocked = await ledger.transition(updated, State.BLOCKED)
                 reset = await ledger.transition(blocked, State.BACKLOG)
                 assert not reset.review_task_id and not reset.a2a_task_id and reset.spec is None

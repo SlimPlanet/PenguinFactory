@@ -129,7 +129,7 @@ services:
   penguin-po:
     <<: *python-function
     environment: {<<: *function-env, PENGUIN__ROLE: po}
-    labels: {<<: *function-labels, app: penguin-po}
+    labels: {<<: *function-labels, app: penguin-po, SlimFaas/TimeoutSecondBeforeSetReplicasMin: "60"}
 
   penguin-dev:
     <<: *python-function

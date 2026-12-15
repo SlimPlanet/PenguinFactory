@@ -92,6 +92,9 @@ The three FastA2A endpoints advertise their skills under
 | `penguin-dev` | `review` | Draft ID, developer question and PO revision ID |
 | `penguin-qa` | `repair` | Diagnosis and proposed correction |
 
+The PO can idle for 60 seconds so that the developer can ask its follow-up
+without a second cold start on slower CPUs. Agent discovery and task lookups
+retry transient gateway failures. Message submissions are never blindly replayed.
 The Manager keeps draft and review receipts from the first stream events.
 Each agent retrieves tasks via A2A. The developer checks the draft context
 before asking the PO to revise it. The PO reuses its own model history.

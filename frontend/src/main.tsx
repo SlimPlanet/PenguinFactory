@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { FormEvent, ReactNode } from "react";
 import { createRoot } from "react-dom/client";
+import { JobHistory } from "./JobHistory";
 import { createClient } from "./client";
 import type { FactoryClient } from "./client";
 import { stages } from "./contracts";
@@ -235,6 +236,18 @@ function FactoryBoard({ client, config }: { client: FactoryClient; config: Runti
     } catch (reason) { setError(message(reason)); }
     finally { setBusy(false); }
   }
+  useEffect(() => {
+    if (!config?.github) return;
+    const stream = new EventSource(new URL("api/activity/live", document.baseURI));
+    stream.onmessage = () => { void activity.refresh(); void board.refresh(); };
+    return () => stream.close();
+  }, [config?.github, activity.refresh, board.refresh]);
+  async function control(id: string, action: "stop" | "retry", run: string | null) {
+    setBusy(true); setError("");
+    try { await client.control(id, action, run); await board.refresh(); await activity.refresh(); }
+    catch (reason) { setError(message(reason)); }
+    finally { setBusy(false); }
+  }
   async function approve(id: string) {
     setBusy(true);
     setError("");
@@ -261,6 +274,8 @@ function FactoryBoard({ client, config }: { client: FactoryClient; config: Runti
             <details><summary>Read brief and specification</summary><p>{card.specification ?? card.content.body}</p></details>
             <CardActivity events={activity.data.events.filter(event => event.item_id === card.id && event.message)}
               fallback={card.execution?.detail} />
+            {config?.developer && <JobHistory card={card} busy={busy}
+              onControl={(action, run) => void control(card.id, action, run)} />}
             {card.execution?.pull_number && <a href={`${config?.repository}/pull/${card.execution.pull_number}`}>Pull request #{card.execution.pull_number}</a>}
             {card.execution?.head_sha && <a href={`${config?.repository}/commit/${card.execution.head_sha}/checks`}>CI checks</a>}
             {stage === "To Review" && <button type="button" disabled={busy} onClick={() => void approve(card.id)}>Approve specification</button>}

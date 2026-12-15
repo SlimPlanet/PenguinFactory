@@ -5,7 +5,7 @@ The local reference platform is ARM64 macOS, with a CPU-only llama.cpp profile.
 
 | Component | Pin | License |
 |---|---|---|
-| SlimFaaS native bundle | 0.89.2 with upstream SHA-256 | Apache-2.0 |
+| SlimFaaS native bundle | 0.91.0 with upstream SHA-256 | Apache-2.0 |
 | llama.cpp | b13171 with release digest | MIT |
 | Qwen3-4B Q4_K_M | `bc640142c66e1fdd12af0bd68f40445458f3869b` GGUF | Apache-2.0 |
 | Qdrant multilingual MiniLM ONNX | `faf4aa4225822f3bc6376869cb1164e8e3feedd0` | Apache-2.0 |
@@ -28,12 +28,12 @@ exporting images. The export and deployment worked after growing that disk to
 
 - [Qwen model and license](https://huggingface.co/Qwen/Qwen3-4B-GGUF)
 - [FastEmbed model](https://huggingface.co/Qdrant/paraphrase-multilingual-MiniLM-L12-v2-onnx-Q)
-- [SlimFaaS release](https://github.com/SlimPlanet/SlimFaas/releases/tag/0.89.2)
+- [SlimFaaS release](https://github.com/SlimPlanet/SlimFaas/releases/tag/0.91.0)
 
 ## Local coding runtime
 
-The Factory pins Microsoft Copilot SDK 2.0.11. Its in-process runtime is shipped
-by the upstream project as release artifacts version 1.0.124.
+The Factory pins Microsoft Copilot SDK 2.0.13. Its in-process runtime is shipped
+by the upstream project as release artifacts version 1.0.126.
 `scripts/install-copilot-runtime.sh` verifies the upstream checksum and prepares
 the assets before any code task starts. The Factory SDK session uses the shared
 Qwen endpoint and the SDK's allow-all permission mode for the workspace tools.

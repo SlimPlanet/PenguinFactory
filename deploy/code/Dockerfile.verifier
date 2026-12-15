@@ -1,5 +1,5 @@
-FROM python:3.14.4-slim-bookworm
-RUN pip install --no-cache-dir uv==0.9.0
+FROM python:3.14.10-slim-bookworm
+RUN pip install --no-cache-dir uv==0.13.15
 ENV PYTHONDONTWRITEBYTECODE=1
 WORKDIR /verifier
 COPY pyproject.toml uv.lock ./

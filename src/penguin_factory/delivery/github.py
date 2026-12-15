@@ -102,21 +102,39 @@ class GitHub:
         return str(data["object"]["sha"])
 
     async def publish_sources(self, branch: str, base: str, files: dict[str, str], message: str) -> str:
-        if self.mcp is None or not files:
-            raise RuntimeError("GitHub MCP and verified files are required")
+        if not files:
+            raise RuntimeError("Verified files are required")
         head = await self.branch_head(branch)
         if head is None:
             if await self.branch_head(self.settings.default_branch) != base:
                 raise RuntimeError("The repository base moved after code verification")
-            await self.mcp.call("create_branch", {
-                **self._repository_arguments(), "branch": branch, "from_branch": self.settings.default_branch,
-            })
+            if self.mcp:
+                await self.mcp.call("create_branch", {
+                    **self._repository_arguments(), "branch": branch,
+                    "from_branch": self.settings.default_branch,
+                })
+            else:
+                await self.request("POST", f"{self.repo}/git/refs",
+                                   json={"ref": f"refs/heads/{branch}", "sha": base})
             head = await self.branch_head(branch)
         if head == base:
-            await self.mcp.call("push_files", {
-                **self._repository_arguments(), "branch": branch, "message": message,
-                "files": [{"path": path, "content": content} for path, content in files.items()],
-            })
+            if self.mcp:
+                await self.mcp.call("push_files", {
+                    **self._repository_arguments(), "branch": branch, "message": message,
+                    "files": [{"path": path, "content": content} for path, content in files.items()],
+                })
+            else:
+                original = await self.request("GET", f"{self.repo}/git/commits/{base}")
+                tree = await self.request("POST", f"{self.repo}/git/trees", json={
+                    "base_tree": original["tree"]["sha"],
+                    "tree": [{"path": path, "mode": "100644", "type": "blob", "content": content}
+                             for path, content in files.items()],
+                })
+                revision = await self.request("POST", f"{self.repo}/git/commits", json={
+                    "message": message, "tree": tree["sha"], "parents": [base],
+                })
+                await self.request("PATCH", f"{self.repo}/git/refs/heads/{branch}",
+                                   json={"sha": revision["sha"], "force": False})
             head = await self.branch_head(branch)
         if head is None or head == base:
             raise RuntimeError("GitHub did not return the feature commit")

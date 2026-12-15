@@ -9,25 +9,25 @@ jobs:
   checks:
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - uses: astral-sh/setup-uv@v6
+      - uses: astral-sh/setup-uv@v10.4.2
         with:
-          version: "0.9.0"
+          version: "0.13.15"
           enable-cache: true
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
-          node-version: "22.20.0"
+          node-version: "26.15.0"
           cache: npm
           cache-dependency-path: frontend/package-lock.json
-      - run: uv sync --locked --group embeddings --group code
+      - run: uv sync --locked --group embeddings --group code --group verifier
       - run: uv run --locked ruff check src tests
       - run: uv run --locked pyright
       - run: uv run --locked pytest -m 'not integration' --junitxml=unit.xml
       - run: npm --prefix frontend ci
       - run: npm --prefix frontend run build
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: factory-unit
@@ -43,25 +43,26 @@ jobs:
           - {mode: native, runner: ubuntu-24.04}
           - {mode: native, runner: ubuntu-24.04-arm}
           - {mode: kubernetes, runner: ubuntu-24.04}
+          - {mode: docker, runner: ubuntu-24.04}
     runs-on: ${{ matrix.runner }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - uses: astral-sh/setup-uv@v6
+      - uses: astral-sh/setup-uv@v10.4.2
         with:
-          version: "0.9.0"
+          version: "0.13.15"
           enable-cache: true
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
-          node-version: "22.20.0"
+          node-version: "26.15.0"
           cache: npm
           cache-dependency-path: frontend/package-lock.json
-      - uses: actions/cache@v4
+      - uses: actions/cache@v6
         with:
           path: models
           key: offline-models-${{ hashFiles('scripts/prepare-models.py') }}
-      - run: uv sync --locked --group embeddings --group code
+      - run: uv sync --locked --group embeddings --group code --group verifier
       - run: uv run --locked python scripts/prepare-models.py
       - run: npm --prefix frontend ci
       - run: npm --prefix frontend run build
@@ -73,7 +74,7 @@ jobs:
       - env:
           MODE: ${{ matrix.mode }}
         run: scripts/test-deployment.sh "$MODE"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: factory-${{ matrix.mode }}-${{ matrix.runner }}

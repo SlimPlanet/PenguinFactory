@@ -16,13 +16,15 @@ flowchart LR
    Ingest --> SQL
    Embed --> SQL
    SL --> SlimData[(SlimData)]
-   Developer --> GH
+   Manager -->|Job| Developer
+   Developer --> Verifier
+   Developer --> SQL
    QA --> GH
 ```
 
 The API and database stay up to receive input and serve passive views. SlimFaaS
 keeps job and queue transport available. Assistant, PO, Knowledge, Embedding,
-Manager, QA, Developer, and llama.cpp have independent start and idle policies.
+Manager, QA, and llama.cpp have independent start and idle policies.
 Workstation dashboards use loopback. The Kubernetes Services are internal and
 the bootstrap script exposes a local port-forward.
 
@@ -42,7 +44,7 @@ merges and QA observes the merge before completing the card.
 
 Issue creation stamps a request marker and marks its local attempt before the
 GitHub write. On retry it attempts to discover the corresponding remote issue.
-A write with an unknown outcome is held for reconciliation. The developer uses
+A write with an unknown outcome is held for reconciliation. The Manager publishes using
 a campaign-specific branch and queries its existing PR before publishing.
 
 ```mermaid
@@ -54,8 +56,12 @@ sequenceDiagram
     Manager->>GitHub: Record vetted proposal
     Human->>GitHub: Move to Ready
     Manager->>PostgreSQL: Claim and stage work
-    Manager->>SlimFaaS: Submit async developer call
-    Developer->>GitHub: Publish branch and PR
+    Manager->>SlimFaaS: POST /job/penguin-developer
+    SlimFaaS->>Developer: Start a single attempt
+    Developer->>Verifier: Validate approved examples
+    Developer->>PostgreSQL: Store verified output if still active
+    Manager->>SlimFaaS: Check Job completion
+    Manager->>GitHub: Publish branch and PR
     QA->>GitHub: Check runs for exact head SHA
 ```
 
@@ -79,3 +85,23 @@ The SDK receives workspace inspection and source-writing tools. It has no
 shell execution tool, repository credentials, or Kubernetes access. The
 controller handles publication independently and uses a network-disabled
 container to run the candidate against the human-approved arithmetic examples.
+
+## Job lifecycle
+
+The scheduled penguin-tick Job wakes Manager and QA once per minute.
+The same transaction that queues a card inserts a development attempt. An atomic
+claim accepts one generator per attempt. The Job receives the attempt UUID, public
+repository and default branch. The SDK subprocess has its own environment.
+Only the Manager publishes the verified files. It checks the reviewed hash,
+base commit, branch and existing PR under the card lock before a write.
+
+Native Jobs call the isolated Docker verifier directly. With Compose or Kind,
+the local verifier registers a private virtual function over WebSocket. The Job
+sends only Python sources, settings and a bounded list of examples. The worker
+reconstructs a temporary directory, validates the paths and runs the same
+network-disabled container. The developer container has no Docker socket.
+
+The API subscribes to penguin-activity with BroadcastAll. A Stream notification
+signals connected boards over SSE to reload committed records. Reconnecting
+browsers also poll the database-backed views. Each outbox key identifies one
+publication across retries. The PostgreSQL history survives Stream retention.

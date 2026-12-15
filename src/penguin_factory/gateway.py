@@ -29,9 +29,32 @@ class Gateway:
         if result.status_code != 202:
             raise RuntimeError("SlimFaaS queue did not return 202")
 
-    async def publish(self, stream: str, route: str, body: dict[str, Any]) -> None:
+    async def submit_code(self, run_id: UUID, repository: str, branch: str) -> str:
+        response = await self.client.post(
+            f"{self.settings.base_url}/job/penguin-developer",
+            json={"Args": [str(run_id), repository, branch]}, timeout=self.settings.enqueue_timeout,
+        )
+        response.raise_for_status()
+        if response.status_code != 202 or not response.json().get("Id"):
+            raise RuntimeError("Missing SlimFaas Job receipt")
+        return str(response.json()["Id"])
+
+    async def stop_code(self, job_id: str) -> None:
+        response = await self.client.delete(f"{self.settings.base_url}/job/penguin-developer/{job_id}")
+        if response.status_code != 404:
+            response.raise_for_status()
+
+    async def code_status(self) -> dict[str, str]:
+        response = await self.client.get(f"{self.settings.base_url}/job/penguin-developer")
+        response.raise_for_status()
+        return {str(entry["Id"]): entry["Status"] for entry in response.json()}
+
+    async def publish(self, stream: str, route: str, body: dict[str, Any], key: str) -> None:
         url = f"{self.settings.base_url}/publish-stream/{stream}/{route}"
-        (await self.client.post(url, json=body)).raise_for_status()
+        response = await self.client.post(url, json=body, headers={"SlimFaas-Idempotency-Key": key})
+        response.raise_for_status()
+        if response.status_code != 202 or not response.json().get("MessageId"):
+            raise RuntimeError("Missing Stream receipt")
 
     async def call(self, function: str, route: str, body: dict[str, Any]) -> httpx.Response:
         url = f"{self.settings.base_url}/function/{function}/{route}"
@@ -120,7 +143,7 @@ class Outbox:
             try:
                 with from_traceparent(record.traceparent):
                     if record.worker == "penguin-activity":
-                        await self.gateway.publish(record.worker, record.route, record.body)
+                        await self.gateway.publish(record.worker, record.route, record.body, record.key)
                     elif notify is not None:
                         await notify(record.body)
                     elif record.worker == "data-files":

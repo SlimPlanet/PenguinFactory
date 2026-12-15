@@ -4,16 +4,17 @@ version = "0.1.0"
 requires-python = ">=3.14,<3.15"
 dependencies = [
   "axa-fr-app-settings==0.4.4",
-  "fastapi>=0.120",
+  "fastapi>=0.168.1",
+  # The Pydantic AI MCP extra requires FastMCP <4.2.6.
   "fastmcp-slim[server]==4.2.5",
-  "httpx>=0.28",
+  "httpx>=0.29",
   "httpx2>=2",
   "truststore>=0.10",
   "psycopg[binary,pool]>=3.2",
-  "pydantic-ai-slim[ag-ui,openai,mcp]>=1.50",
-  "pypdf>=6",
+  "pydantic-ai-slim[ag-ui,openai,mcp]>=2.81.0",
+  "pypdf>=7.4",
   "python-multipart>=0.0.20",
-  "uvicorn>=0.38",
+  "uvicorn>=0.57.0",
   "fasta2a>=0.6",
   "opentelemetry-sdk>=1.38",
   "opentelemetry-exporter-otlp-proto-http>=1.38",
@@ -23,8 +24,9 @@ dependencies = [
 
 [dependency-groups]
 dev = ["pytest>=9","pytest-asyncio>=1","ruff>=0.14","pyright>=1.1.400"]
-embeddings = ["fastembed>=0.7"]
-code = ["microsoft-copilot-sdk==2.0.11"]
+embeddings = ["fastembed>=0.10"]
+verifier = ["slimfaas-client==0.91.0"]
+code = ["microsoft-copilot-sdk==2.0.13"]
 
 [tool.uv]
 package = false

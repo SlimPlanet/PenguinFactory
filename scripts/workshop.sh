@@ -53,12 +53,19 @@ fi
 
 uv run --no-project --python 3.14 python scripts/prepare-models.py
 
+export PENGUIN__DELIVERY__DEVELOPER_ENABLED="${PENGUIN__DELIVERY__DEVELOPER_ENABLED:-$developer_default}"
+if [[ "$PENGUIN__DELIVERY__DEVELOPER_ENABLED" == true ]]; then
+  ./scripts/build-code-worker.sh "$1"
+fi
+
+start_verifier() {
+  env -u PENGUIN__GITHUB__TOKEN -u GH_TOKEN -u GITHUB_TOKEN PYTHONPATH=src \
+    .venv/bin/python -m penguin_factory.delivery.verifier "ws://127.0.0.1:$PENGUIN_WS_PORT/ws"
+}
+
 case "$1" in
   native)
-    export PENGUIN__DELIVERY__DEVELOPER_ENABLED="${PENGUIN__DELIVERY__DEVELOPER_ENABLED:-$developer_default}"
-    if [[ "$PENGUIN__DELIVERY__DEVELOPER_ENABLED" == true ]]; then
-      ./scripts/build-code-worker.sh
-    else
+    if [[ "$PENGUIN__DELIVERY__DEVELOPER_ENABLED" != true ]]; then
       uv sync --locked --group embeddings
     fi
     npm --prefix frontend ci
@@ -73,26 +80,40 @@ case "$1" in
     ./scripts/kubernetes.sh up
     printf '\nSlimFaaS http://127.0.0.1:%s/\nPenguin Factory http://127.0.0.1:%s/function/api/\n\n' \
       "$PENGUIN_FORWARD_PORT" "$PENGUIN_FORWARD_PORT"
-    exec ./scripts/kubernetes.sh forward
+    if [[ "$PENGUIN__DELIVERY__DEVELOPER_ENABLED" == true ]]; then
+      export PENGUIN_WS_PORT="${PENGUIN_WS_PORT:-8425}"
+      ./scripts/kubernetes.sh forward &
+      forward_pid=$!
+      trap 'kill "$forward_pid" 2>/dev/null || true' EXIT
+      start_verifier
+    else
+      exec ./scripts/kubernetes.sh forward
+    fi
     ;;
   docker)
     docker_arch=$(docker info --format '{{.Architecture}}')
     ./scripts/install-llama-linux.sh "$docker_arch"
     docker_compose build api embedding llm tick
+    if [[ "$PENGUIN__DELIVERY__DEVELOPER_ENABLED" == true ]]; then
+      docker_compose build code-job
+    fi
     stop_docker
     # SlimFaaS counts created containers as pending replicas. Seed exited containers
     # so their configurations are discoverable without loading every worker and model.
     export COMPOSE_IGNORE_ORPHANS=true
-    for function in knowledge embedding assistant penguin-po manager developer penguin-qa llm; do
+    for function in knowledge embedding assistant penguin-po manager penguin-qa llm; do
       docker_compose run --no-deps -T --entrypoint /bin/true "$function"
     done
-    docker_compose up -d --no-build api
-    docker_compose up -d --no-build tick
+    docker_compose up -d --no-build api slimfaas
     base="http://127.0.0.1:${PENGUIN_DOCKER_PORT:-8426}"
     for ((attempt = 0; attempt < 60; attempt++)); do
       if curl -fs --max-time 3 "$base/ready" >/dev/null \
         && curl -fs --max-time 5 "$base/function/api/health" >/dev/null; then
         printf '\nSlimFaaS %s/\nPenguin Factory %s/function/api/\n\n' "$base" "$base"
+        if [[ "$PENGUIN__DELIVERY__DEVELOPER_ENABLED" == true ]]; then
+          export PENGUIN_WS_PORT="${PENGUIN_WS_PORT:-8427}"
+          start_verifier
+        fi
         exit 0
       fi
       sleep 2

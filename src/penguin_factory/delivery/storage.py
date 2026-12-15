@@ -71,6 +71,7 @@ class Ledger:
         self, card: Card, state: State, *, spec: Specification | None = None,
         reviewed_hash: str | None = None, head: str | None = None,
         pull: int | None = None, detail: str | None = None,
+        finish_run: tuple[UUID, str] | None = None,
     ) -> Card:
         if state not in TRANSITIONS[card.state]:
             raise ValueError(f"{card.state} cannot transition to {state}")
@@ -88,14 +89,26 @@ class Ledger:
             if row is None:
                 raise ConcurrentUpdate(card.item_id)
             updated = Card.model_validate(row)
+            if finish_run:
+                run_id, status = finish_run
+                closed = await conn.execute(
+                    """UPDATE development_runs SET status = %s, finished_at = now(), diagnostic = %s
+                       WHERE id = %s AND item_id = %s AND finished_at IS NULL""",
+                    (status, detail, run_id, card.item_id),
+                )
+                if closed.rowcount != 1:
+                    raise ConcurrentUpdate(card.item_id)
             await self._record_state(conn, updated, previous=card.state, message=detail)
             if state == State.QUEUED:
-                await stage(conn, f"developer:{card.item_id}", "developer", "work",
-                            {"item_id": card.item_id})
+                await conn.execute(
+                    """INSERT INTO development_runs (id, item_id, reviewed_hash, status)
+                       VALUES (%s, %s, %s, 'queued')""",
+                    (uuid4(), updated.item_id, updated.reviewed_hash),
+                )
             return updated
 
     async def retry_development(self, card: Card) -> Card:
-        retryable = card.state in {State.FAILED, State.CODING}
+        retryable = card.state == State.FAILED
         if not retryable or card.spec is None or card.reviewed_hash != card.spec.fingerprint():
             raise ValueError("Only failed or interrupted development with an intact approval can be retried")
         async with self.db.connection() as conn:
@@ -103,6 +116,8 @@ class Ledger:
                 """UPDATE cards SET state = %s, detail = %s, changed_at = now()
                    WHERE item_id = %s AND state = %s AND reviewed_hash = %s
                      AND NOT publish_attempted AND head_sha IS NULL AND pull_number IS NULL
+                     AND NOT EXISTS (SELECT 1 FROM development_runs
+                                     WHERE item_id = cards.item_id AND finished_at IS NULL)
                    RETURNING *""",
                 (State.READY, "Retry approved development before any publication", card.item_id,
                  card.state, card.reviewed_hash),
@@ -110,13 +125,20 @@ class Ledger:
             row = await cursor.fetchone()
             if row is None:
                 raise ConcurrentUpdate(card.item_id)
-            await conn.execute("DELETE FROM outbox WHERE key = %s", (f"developer:{card.item_id}",))
             updated = Card.model_validate(row)
             await self._record_state(
                 conn, updated, previous=card.state,
                 message="Le développeur reprend la même issue avec la spécification déjà approuvée.",
             )
             return updated
+
+    async def history(self, item: str) -> list[dict[str, object]]:
+        async with self.db.connection() as conn:
+            rows = await conn.execute(
+                """SELECT id, job_id, status, created_at, started_at, finished_at, diagnostic
+                   FROM development_runs WHERE item_id = %s ORDER BY created_at DESC""", (item,),
+            )
+            return list(await rows.fetchall())
 
     async def report(self, card: Card, message: str) -> None:
         async with self.db.connection() as conn:

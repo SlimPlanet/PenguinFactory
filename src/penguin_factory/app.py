@@ -1,3 +1,4 @@
+import asyncio
 import os
 import ssl
 from collections.abc import AsyncGenerator, AsyncIterator
@@ -26,15 +27,9 @@ from .agents.a2a import A2ASpecifier, TaskStorage
 from .agents.models import Embedding, Library, assistant, product_owner, tool_server
 from .database import Database
 from .delivery.coordination import Coordination
-from .delivery.developer import (
-    ContainerVerifier,
-    CopilotSDK,
-    Developer,
-    DevelopmentBusy,
-    UncertainPublication,
-)
 from .delivery.domain import State
 from .delivery.github import GitHub
+from .delivery.runs import Development
 from .delivery.storage import ConcurrentUpdate, Ledger
 from .gateway import Gateway, Outbox
 from .knowledge.embeddings import EmbeddingWorker, load_model
@@ -60,8 +55,8 @@ class EmbeddingJob(BaseModel):
     digests: Annotated[list[str], Field(min_length=1, max_length=100)]
 
 
-class Work(BaseModel):
-    item_id: str
+class RunControl(BaseModel):
+    run_id: UUID | None = None
 
 
 def create_app(settings: AppSettings, path: str) -> FastAPI:
@@ -76,6 +71,7 @@ def create_app(settings: AppSettings, path: str) -> FastAPI:
     gateway = Gateway(settings.gateway, client)
     github = GitHub(client, settings.github)
     ledger = Ledger(database)
+    development = Development(ledger, github, gateway)
     knowledge = Knowledge(database, gateway, settings.knowledge)
     library = Library(knowledge, gateway)
     outbox = Outbox(database, gateway, settings.delivery)
@@ -139,12 +135,42 @@ def create_app(settings: AppSettings, path: str) -> FastAPI:
                 "dashboard": settings.gateway.dashboard_url, "workshop": settings.web.workshop_url,
                 "jaeger": settings.web.jaeger_url, "mlflow": settings.web.mlflow_url,
                 "grafana": settings.web.grafana_url, "github": github.configured,
+                "developer": settings.delivery.developer_enabled,
                 "repository": f"https://github.com/{settings.github.repository}",
             }
 
         @app.get("/api/infrastructure")
         async def infrastructure() -> list[dict[str, Any]]:
             return await gateway.status()
+
+        listeners: set[asyncio.Event] = set()
+
+        @app.post("/card", status_code=204)
+        async def changed(request: Request) -> Response:
+            if request.headers.get("SlimFaas-Stream-Name") != "penguin-activity":
+                raise HTTPException(400, "Expected a SlimFaas Stream delivery")
+            for listener in listeners:
+                listener.set()
+            return Response(status_code=204)
+
+        @app.get("/api/activity/live")
+        async def live_activity() -> StreamingResponse:
+            async def signals() -> AsyncIterator[str]:
+                pending = asyncio.Event()
+                listeners.add(pending)
+                try:
+                    yield ": connected\n\n"
+                    while True:
+                        try:
+                            await asyncio.wait_for(pending.wait(), timeout=15)
+                        except TimeoutError:
+                            yield ": heartbeat\n\n"
+                        else:
+                            pending.clear()
+                            yield "data: refresh\n\n"
+                finally:
+                    listeners.discard(pending)
+            return StreamingResponse(signals(), media_type="text/event-stream")
 
         @app.get("/api/activity")
         async def activity() -> dict[str, Any]:
@@ -197,6 +223,7 @@ def create_app(settings: AppSettings, path: str) -> FastAPI:
                 local = await ledger.get(item.id)
                 specification = local.spec.issue_body(item.content.brief) if local and local.spec else None
                 result.append({**item.model_dump(mode="json"),
+                               "runs": await ledger.history(item.id) if local else [],
                                "specification": specification,
                                "execution": local.model_dump(mode="json") if local else None})
             return result
@@ -233,6 +260,23 @@ def create_app(settings: AppSettings, path: str) -> FastAPI:
                 raise HTTPException(409, "The GitHub specification changed since it was generated")
             await github.move(field, item_id, State.READY)
             return {"status": State.READY}
+
+        async def change_run(item_id: str, action: str, control: RunControl) -> Response:
+            if not github.configured or not settings.delivery.developer_enabled:
+                raise HTTPException(503, "Configure the developer and verifier first")
+            try:
+                await development.control(item_id, action, control.run_id)
+            except (ValueError, ConcurrentUpdate) as error:
+                raise HTTPException(409, str(error)) from error
+            return Response(status_code=204)
+
+        @app.post("/api/board/{item_id}/stop")
+        async def stop(item_id: str, control: RunControl) -> Response:
+            return await change_run(item_id, "stop", control)
+
+        @app.post("/api/board/{item_id}/retry")
+        async def retry(item_id: str, control: RunControl) -> Response:
+            return await change_run(item_id, "retry", control)
 
         @app.get("/api/tasks")
         async def tasks() -> list[dict[str, Any]]:
@@ -365,32 +409,15 @@ def create_app(settings: AppSettings, path: str) -> FastAPI:
             if not github.configured:
                 return {"dispatched": jobs}
             background.add_task(outbox.dispatch, github.notify_activity)
-            return {"dispatched": jobs, "specified": await coordination.specify(),
-                    "queued": await coordination.dispatch()}
+            queued = await coordination.dispatch()
+            if settings.delivery.developer_enabled:
+                await development.reconcile()
+            return {"dispatched": jobs, "specified": await coordination.specify(), "queued": queued}
 
     elif settings.role == "qa":
         @app.post("/tick")
         async def qa() -> dict[str, int]:
             return {"reviewed": await coordination.qa() if github.configured else 0}
-
-    elif settings.role == "developer":
-        @app.post("/work")
-        async def develop(job: Work) -> dict[str, str]:
-            if not settings.delivery.developer_enabled:
-                raise HTTPException(503, "Enable the development worker after preparing the SDK and verifier")
-            engine_env = {"PATH": path}
-            if settings.delivery.container_host:
-                engine_env["DOCKER_HOST"] = settings.delivery.container_host
-            developer = Developer(
-                github, ledger, CopilotSDK(settings, path),
-                ContainerVerifier(settings.delivery, engine_env),
-                settings.delivery, settings.github, path,
-            )
-            try:
-                await developer.work(job.item_id)
-            except (DevelopmentBusy, UncertainPublication) as error:
-                raise HTTPException(503, str(error), headers={"Retry-After": "15"}) from error
-            return {"item_id": job.item_id}
 
     return app
 

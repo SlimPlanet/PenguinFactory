@@ -13,9 +13,23 @@ trap cleanup EXIT
 curl -fsS -X POST -H 'Content-Type: application/json' --data-binary "$payload" \
   "$gateway/data/sets/$id?ttl=600000" > "$output/data-set-receipt.txt"
 curl -fsS "$gateway/data/sets/$id" | tee "$output/data-set.json" | jq -e --arg key "$id" '.run == $key'
-curl -fsS -X POST -H 'Content-Type: application/json' --data-binary "$payload" \
-  "$gateway/publish-stream/$stream/proof" > "$output/stream-receipt.json"
+publish() {
+  curl -fsS -X POST -H 'Content-Type: application/json' -H "SlimFaas-Idempotency-Key: $id" \
+    --data-binary "$payload" "$gateway/publish-stream/$stream/proof"
+}
+publish > "$output/stream-receipt.json"
 message=$(jq -er '.MessageId' "$output/stream-receipt.json")
+test "$(publish | jq -er '.MessageId')" = "$message"
+curl -fsS -X POST -H 'Content-Type: application/json' -H "SlimFaas-Idempotency-Key: $id" \
+  --data-binary "$payload" "$gateway/publish-stream/penguin-activity/card" > "$output/activity.json"
+for _ in $(seq 1 30); do
+  curl -fsS "$gateway/data/streams/penguin-activity/functions" -o "$output/subscriptions.json"
+  if jq -e 'any(.Items[]; .Function == "api" and .DeliveryMode == "BroadcastAll" and .LastStatus == 204)' \
+    "$output/subscriptions.json"; then break; fi
+  sleep 1
+done
+jq -e 'any(.Items[]; .Function == "api" and .DeliveryMode == "BroadcastAll" and .LastStatus == 204)' \
+  "$output/subscriptions.json"
 curl -fsS "$gateway/data/streams/$stream/messages/$message/body" |
   tee "$output/stream-message.json" | jq -e --arg key "$id" '.run == $key'
 

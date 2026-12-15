@@ -103,6 +103,8 @@ class Coordination:
         await self.github.publish_specification(remote.content, card.spec)
 
     async def dispatch(self) -> int:
+        if not self.settings.developer_enabled:
+            return 0
         field, board = await self.github.board()
         handled = 0
         for remote in board:

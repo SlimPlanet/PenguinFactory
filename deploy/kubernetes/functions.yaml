@@ -13,6 +13,7 @@ spec:
         SlimFaas/Function: "true"
         SlimFaas/DefaultVisibility: "Public"
         SlimFaas/MinActiveReplicas: "1"
+        SlimFaas/SubscribeStream: "Public:penguin-activity:BroadcastAll"
         SlimFaas/MinIdleReplicas: "1"
         SlimFaas/TimeoutSecondBeforeSetReplicasMin: "15"
         SlimFaas/NumberParallelRequest: "1"
@@ -281,61 +282,6 @@ spec:
           env:
             - {name: PENGUIN_PROFILE, value: kubernetes}
             - {name: PENGUIN__ROLE, value: manager}
-          envFrom:
-            - secretRef: {name: penguin-project, optional: true}
----
-apiVersion: apps/v1
-kind: Deployment
-metadata:
-  name: developer
-spec:
-  replicas: 0
-  selector:
-    matchLabels: {app: developer}
-  template:
-    metadata:
-      labels: {app: developer}
-      annotations:
-        SlimFaas/Function: "true"
-        SlimFaas/DefaultVisibility: "Public"
-        SlimFaas/MinActiveReplicas: "1"
-        SlimFaas/MinIdleReplicas: "0"
-        SlimFaas/TimeoutSecondBeforeSetReplicasMin: "15"
-        SlimFaas/NumberParallelRequest: "1"
-        SlimFaas/NumberParallelRequestPerPod: "1"
-        SlimFaas/Configuration: '{"DefaultAsync":{"HttpTimeout":900,"TimeoutRetries":[2,5,15],"HttpStatusRetries":[500,502,503,504],"DeadLetterQueue":{"Enabled":true,"MaxLength":100,"MaxAgeSeconds":86400}}}'
-    spec:
-      automountServiceAccountToken: false
-      affinity:
-        podAntiAffinity:
-          requiredDuringSchedulingIgnoredDuringExecution:
-            - labelSelector:
-                matchLabels: {app: developer}
-              topologyKey: kubernetes.io/hostname
-      containers:
-        - name: developer
-          image: localhost/penguin-app:0.1.0
-          imagePullPolicy: IfNotPresent
-          ports:
-            - {name: http, containerPort: 8000}
-          startupProbe:
-            httpGet: {path: /health, port: http}
-            periodSeconds: 2
-            failureThreshold: 80
-          readinessProbe:
-            httpGet: {path: /health, port: http}
-            periodSeconds: 2
-          securityContext:
-            allowPrivilegeEscalation: false
-            capabilities: {drop: [ALL]}
-            runAsNonRoot: true
-            runAsUser: 10001
-          resources:
-            requests: {cpu: 100m, memory: 120Mi}
-            limits: {cpu: "2", memory: 2Gi}
-          env:
-            - {name: PENGUIN_PROFILE, value: kubernetes}
-            - {name: PENGUIN__ROLE, value: developer}
           envFrom:
             - secretRef: {name: penguin-project, optional: true}
 ---

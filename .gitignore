@@ -13,3 +13,5 @@ playwright-report/
 test-results/
 
 .DS_Store
+
+frontend/dist-pages/

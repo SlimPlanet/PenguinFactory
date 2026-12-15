@@ -22,10 +22,12 @@ functions:
     command: ["${PENGUIN_ROOT}/.venv/bin/uvicorn", "penguin_factory.app:main", "--factory", "--app-dir", "src", "--host", "127.0.0.1", "--port", "{port}"]
     environment:
       PENGUIN__ROLE: "api"
+      PENGUIN__GATEWAY__BASE_URL: "http://127.0.0.1:8420"
     annotations:
       SlimFaas/Function: "true"
       SlimFaas/DefaultVisibility: "Public"
       SlimFaas/MinActiveReplicas: "1"
+      SlimFaas/SubscribeStream: "Public:penguin-activity:BroadcastAll"
       SlimFaas/MinIdleReplicas: "1"
       SlimFaas/TimeoutSecondBeforeSetReplicasMin: "15"
       SlimFaas/NumberParallelRequest: "2"
@@ -127,6 +129,7 @@ functions:
     command: ["${PENGUIN_ROOT}/.venv/bin/uvicorn", "penguin_factory.app:main", "--factory", "--app-dir", "src", "--host", "127.0.0.1", "--port", "{port}"]
     environment:
       PENGUIN__ROLE: "manager"
+      PENGUIN__GATEWAY__BASE_URL: "http://127.0.0.1:8420"
     annotations:
       SlimFaas/Function: "true"
       SlimFaas/DefaultVisibility: "Public"
@@ -137,27 +140,6 @@ functions:
       SlimFaas/NumberParallelRequestPerPod: "1"
       SlimFaas/Configuration: >-
         {"DefaultAsync":{"HttpTimeout":90,"TimeoutRetries":[2,5,15],"HttpStatusRetries":[500,502,503,504],"DeadLetterQueue":{"Enabled":true,"MaxLength":100,"MaxAgeSeconds":86400}}}
-    health:
-      path: /health
-      periodSeconds: 1
-      timeoutSeconds: 2
-      startupTimeoutSeconds: 120
-
-  developer:
-    workingDirectory: "${PENGUIN_ROOT}"
-    command: ["${PENGUIN_ROOT}/.venv/bin/uvicorn", "penguin_factory.app:main", "--factory", "--app-dir", "src", "--host", "127.0.0.1", "--port", "{port}"]
-    environment:
-      PENGUIN__ROLE: "developer"
-    annotations:
-      SlimFaas/Function: "true"
-      SlimFaas/DefaultVisibility: "Public"
-      SlimFaas/MinActiveReplicas: "1"
-      SlimFaas/MinIdleReplicas: "0"
-      SlimFaas/TimeoutSecondBeforeSetReplicasMin: "900"
-      SlimFaas/NumberParallelRequest: "1"
-      SlimFaas/NumberParallelRequestPerPod: "1"
-      SlimFaas/Configuration: >-
-        {"DefaultAsync":{"HttpTimeout":900,"TimeoutRetries":[2,5,15],"HttpStatusRetries":[500,502,503,504],"DeadLetterQueue":{"Enabled":true,"MaxLength":100,"MaxAgeSeconds":86400}}}
     health:
       path: /health
       periodSeconds: 1
@@ -216,3 +198,18 @@ jobs:
       SlimFaas/DefaultVisibility: "Public"
       SlimFaas/NumberParallelJob: "1"
       SlimFaas/Schedules: '[{"Schedule":"* * * * *","Args":[]}]'
+
+  penguin-developer:
+    command: ["${PENGUIN_ROOT}/.venv/bin/python", "-m", "penguin_factory.delivery.job"]
+    workingDirectory: "${PENGUIN_ROOT}"
+    environment:
+      PYTHONPATH: "${PENGUIN_ROOT}/src"
+      PENGUIN__ROLE: developer
+      PENGUIN__MODELS__LLM_URL: "http://127.0.0.1:8420/function/llm/v1"
+    ttlSecondsAfterFinished: 3600
+    restartPolicy: Never
+    backoffLimit: 0
+    annotations:
+      SlimFaas/Job: "true"
+      SlimFaas/DefaultVisibility: "Private"
+      SlimFaas/NumberParallelJob: "1"

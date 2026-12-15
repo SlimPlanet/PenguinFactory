@@ -5,6 +5,7 @@ export interface Runtime {
   readonly mlflow: string;
   readonly grafana: string;
   readonly github: boolean;
+  readonly developer: boolean;
   readonly repository: string;
 }
 
@@ -40,7 +41,16 @@ export interface Card {
   readonly status: string | null;
   readonly specification: string | null;
   readonly content: { readonly title: string; readonly body: string; readonly number: number; readonly url: string };
+  readonly runs: {
+    id: string;
+    status: string;
+    job_id: string | null;
+    diagnostic: string | null;
+    created_at: string;
+    finished_at: string | null;
+  }[];
   readonly execution: {
+    readonly reviewed_hash: string | null;
     readonly state: string;
     readonly pull_number: number | null;
     readonly head_sha: string | null;

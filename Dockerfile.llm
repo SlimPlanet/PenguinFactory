@@ -1,5 +1,5 @@
 FROM ubuntu:24.04
-COPY --from=python:3.14.4-slim-bookworm /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/
+COPY --from=python:3.14.10-slim-bookworm /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/
 RUN sed -i 's|http://|https://|g' /etc/apt/sources.list.d/ubuntu.sources \
     && apt-get -o Acquire::Retries=3 update \
     && apt-get install -y --no-install-recommends libgomp1 \

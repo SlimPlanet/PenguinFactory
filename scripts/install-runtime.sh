@@ -11,18 +11,24 @@ case "$(uname -s):$(uname -m)" in
   *) printf 'Unsupported native platform\n' >&2; exit 1 ;;
 esac
 
+version=0.91.0
 mkdir -p .local/slimfaas .local/llama
 slimfaas="SlimFaas-Local-$rid.zip"
-base=https://github.com/SlimPlanet/SlimFaas/releases/download/0.89.2
-if [[ ! -x .local/slimfaas/runtime/SlimFaas ]]; then
+base="https://github.com/SlimPlanet/SlimFaas/releases/download/$version"
+target=".local/slimfaas/$version-$rid"
+if [[ ! -x "$target/runtime/SlimFaas" ]]; then
   (
-    cd .local/slimfaas
-    curl -fsSL --retry 2 -O "$base/$slimfaas"
-    curl -fsSL --retry 2 -O "$base/$slimfaas.sha256"
-    shasum -a 256 -c "$slimfaas.sha256"
-    unzip -q -n "$slimfaas"
+    stage=$(mktemp -d .local/slimfaas/.install.XXXXXXXX)
+    trap 'rm -rf -- "$stage"' EXIT
+    curl -fsSL --retry 3 "$base/$slimfaas" -o "$stage/$slimfaas"
+    curl -fsSL --retry 3 "$base/$slimfaas.sha256" -o "$stage/$slimfaas.sha256"
+    (cd "$stage" && shasum -a 256 -c "$slimfaas.sha256" && unzip -q "$slimfaas")
+    test -x "$stage/runtime/SlimFaas"
+    rm "$stage/$slimfaas"
+    mv "$stage" "$target"
   )
 fi
+printf '%s\n' "$target/runtime/SlimFaas" > .local/slimfaas/current
 
 if [[ ! -x .local/llama/llama-b13171/llama-server ]]; then
   (

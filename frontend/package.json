@@ -6,22 +6,24 @@
   "scripts": {
     "build": "tsc --noEmit && vite build",
     "dev": "vite",
-    "e2e": "playwright test"
+    "e2e": "playwright test",
+    "pages": "tsc --noEmit && vite build --mode pages && node scripts/prepare-pages.mjs",
+    "test:pages": "playwright test -c playwright.pages.ts"
   },
   "dependencies": {
     "@ag-ui/client": "1.0.5",
-    "marked": "17.0.0",
-    "mermaid": "11.12.2",
-    "react": "19.2.0",
-    "react-dom": "19.2.0"
+    "marked": "18.4.2",
+    "mermaid": "12.4.1",
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
   },
   "devDependencies": {
     "@playwright/test": "1.66.0",
-    "@types/node": "22.19.1",
-    "@types/react": "19.2.2",
-    "@types/react-dom": "19.2.2",
-    "sass": "1.93.3",
-    "typescript": "5.9.3",
-    "vite": "7.2.2"
+    "@types/node": "26.6.12",
+    "@types/react": "19.3.4",
+    "@types/react-dom": "19.3.0",
+    "sass": "1.109.0",
+    "typescript": "7.0.2",
+    "vite": "8.4.3"
   }
 }

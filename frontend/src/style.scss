@@ -99,3 +99,11 @@ td, th { padding: .6rem .25rem; border-bottom: 1px solid var(--line); }
   .sidebar__workshop { margin-top: .35rem; }
   .hero { min-height: 17rem; background-position: 58% center; }
 }
+
+.jobs {
+  overflow-wrap: anywhere;
+  section { border-top: 1px solid var(--line); padding-block: .6rem; }
+  code { display: block; font-size: .73rem; margin-block: .4rem; }
+  button { margin-bottom: .5rem; font-size: .82rem; padding: .5rem; }
+  pre { font-size: .75rem; max-height: 16rem; overflow: auto; }
+}

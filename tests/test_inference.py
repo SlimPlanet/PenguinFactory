@@ -2,9 +2,12 @@ from pathlib import Path
 from uuid import uuid4
 
 import httpx
+import httpx2
 import pytest
 from fastapi.testclient import TestClient
+from pydantic_ai import Agent
 
+from penguin_factory.agents.models import model
 from penguin_factory.database import Database
 from penguin_factory.gateway import Gateway
 from penguin_factory.inference import create_app
@@ -12,6 +15,28 @@ from penguin_factory.knowledge.embeddings import Embeddings, index
 from penguin_factory.settings import load_settings
 
 MODEL = "sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2"
+
+
+async def test_chat_recovers_when_llm_scales_down_before_streaming() -> None:
+    attempts = 0
+
+    def respond(request: httpx2.Request) -> httpx2.Response:
+        nonlocal attempts
+        assert request.url.path.endswith("/chat/completions")
+        attempts += 1
+        if attempts == 1:
+            return httpx2.Response(503)
+        return httpx2.Response(200, headers={"content-type": "text/event-stream"}, text=(
+            'data: {"id":"chatcmpl-1","object":"chat.completion.chunk","created":1,"model":"qwen",'
+            '"choices":[{"index":0,"delta":{"role":"assistant","content":"ready"},"finish_reason":"stop"}]}\n\n'
+            'data: [DONE]\n\n'
+        ))
+
+    async with httpx2.AsyncClient(transport=httpx2.MockTransport(respond)) as http:
+        agent = Agent(model(load_settings(), http))
+        async with agent.run_stream("Are you ready?") as result:
+            assert await result.get_output() == "ready"
+        assert attempts == 2
 
 
 class Model:

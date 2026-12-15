@@ -65,7 +65,9 @@ def tool_server(library: Library, github: GitHub, gateway: Gateway) -> FastMCP:
 def model(settings: AppSettings, client: httpx2.AsyncClient) -> OpenAIChatModel:
     connection = AsyncOpenAI(
         base_url=settings.models.llm_url, api_key=settings.models.llm_key.get_secret_value(),
-        max_retries=0, http_client=client,
+        # A request can reach SlimFaaS as the last LLM replica shuts down.
+        # Retry at the inference boundary, before consuming the stream or running tools.
+        max_retries=2, http_client=client,
     )
     return OpenAIChatModel(
         settings.models.llm_name, provider=OpenAIProvider(openai_client=connection),

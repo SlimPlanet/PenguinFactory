@@ -48,8 +48,10 @@ and development work have separate outbox entries.
 
 The SDK generates the calculator module as a structured response. The developer
 applies safe Ruff formatting, then checks lint and the approved HTTP examples in
-the isolated container. Local Pyright must also pass before publication. A repair
-attempt receives the verifier's diagnostics. To use a separate coding model, set
+the isolated container. Local Pyright must also pass before publication. With
+one retry left, the Job requests an A2A diagnosis from QA, then gives the SDK
+the proposed correction and local diagnostics. A second failure stops publication.
+The QA check on an existing PR observes CI and never rewrites its branch. To use a separate coding model, set
 `PENGUIN__MODELS__CODE_LLM_URL` and `PENGUIN__MODELS__CODE_LLM_NAME`.
 For the empty calculator starter, the worker supplies the typed HTTP adapter and
 the SDK generates the arithmetic function. Existing arithmetic modules are edited

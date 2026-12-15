@@ -1255,7 +1255,15 @@ dev = [
     { name = "ruff" },
 ]
 embeddings = [
+    { name = "axa-fr-app-settings" },
+    { name = "fastapi" },
     { name = "fastembed" },
+    { name = "httpx" },
+    { name = "opentelemetry-exporter-otlp-proto-http" },
+    { name = "opentelemetry-instrumentation-fastapi" },
+    { name = "opentelemetry-instrumentation-httpx" },
+    { name = "opentelemetry-sdk" },
+    { name = "uvicorn" },
 ]
 verifier = [
     { name = "slimfaas-client" },
@@ -1289,7 +1297,17 @@ dev = [
     { name = "pytest-asyncio", specifier = ">=1" },
     { name = "ruff", specifier = ">=0.14" },
 ]
-embeddings = [{ name = "fastembed", specifier = ">=0.10" }]
+embeddings = [
+    { name = "axa-fr-app-settings", specifier = "==0.4.4" },
+    { name = "fastapi", specifier = ">=0.168.1" },
+    { name = "fastembed", specifier = ">=0.10" },
+    { name = "httpx", specifier = ">=0.29" },
+    { name = "opentelemetry-exporter-otlp-proto-http", specifier = ">=1.38" },
+    { name = "opentelemetry-instrumentation-fastapi", specifier = ">=0.59b0" },
+    { name = "opentelemetry-instrumentation-httpx", specifier = ">=0.59b0" },
+    { name = "opentelemetry-sdk", specifier = ">=1.38" },
+    { name = "uvicorn", specifier = ">=0.57.0" },
+]
 verifier = [{ name = "slimfaas-client", specifier = "==0.91.0" }]
 
 [[package]]

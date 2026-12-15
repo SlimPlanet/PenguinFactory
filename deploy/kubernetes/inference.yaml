@@ -1,0 +1,90 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: minilm
+spec:
+  replicas: 0
+  selector:
+    matchLabels: {app: minilm}
+  template:
+    metadata:
+      labels: {app: minilm}
+      annotations:
+        SlimFaas/Function: "true"
+        SlimFaas/DefaultVisibility: "Public"
+        SlimFaas/MinActiveReplicas: "1"
+        SlimFaas/MinIdleReplicas: "0"
+        SlimFaas/TimeoutSecondBeforeSetReplicasMin: "15"
+        SlimFaas/NumberParallelRequest: "2"
+        SlimFaas/NumberParallelRequestPerPod: "2"
+        SlimFaas/Configuration: '{"DefaultAsync":{"HttpTimeout":90,"TimeoutRetries":[2,5,15],"HttpStatusRetries":[500,502,503,504],"DeadLetterQueue":{"Enabled":true,"MaxLength":100,"MaxAgeSeconds":86400}}}'
+    spec:
+      automountServiceAccountToken: false
+      containers:
+        - name: minilm
+          image: localhost/penguin-minilm:0.1.0
+          imagePullPolicy: IfNotPresent
+          ports:
+            - {name: http, containerPort: 8000}
+          startupProbe:
+            httpGet: {path: /health, port: http}
+            periodSeconds: 2
+            failureThreshold: 80
+          readinessProbe:
+            httpGet: {path: /health, port: http}
+            periodSeconds: 2
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities: {drop: [ALL]}
+            runAsNonRoot: true
+            runAsUser: 10001
+          resources:
+            requests: {cpu: 100m, memory: 120Mi}
+            limits: {cpu: "2", memory: 1Gi}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: llm
+spec:
+  replicas: 0
+  selector:
+    matchLabels: {app: llm}
+  template:
+    metadata:
+      labels: {app: llm}
+      annotations:
+        SlimFaas/Function: "true"
+        SlimFaas/DefaultVisibility: "Public"
+        SlimFaas/MinActiveReplicas: "1"
+        SlimFaas/MinIdleReplicas: "0"
+        SlimFaas/TimeoutSecondBeforeSetReplicasMin: "45"
+        SlimFaas/NumberParallelRequest: "2"
+        SlimFaas/NumberParallelRequestPerPod: "2"
+        SlimFaas/Configuration: '{"DefaultAsync":{"HttpTimeout":90,"TimeoutRetries":[2,5,15],"HttpStatusRetries":[500,502,503,504],"DeadLetterQueue":{"Enabled":true,"MaxLength":100,"MaxAgeSeconds":86400}}}'
+    spec:
+      automountServiceAccountToken: false
+      containers:
+        - name: llm
+          image: localhost/penguin-llm:0.1.0
+          imagePullPolicy: IfNotPresent
+          ports:
+            - {name: http, containerPort: 8000}
+          startupProbe:
+            httpGet: {path: /health, port: http}
+            periodSeconds: 2
+            failureThreshold: 80
+          readinessProbe:
+            httpGet: {path: /health, port: http}
+            periodSeconds: 2
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities: {drop: [ALL]}
+            runAsNonRoot: true
+            runAsUser: 10001
+          resources:
+            requests: {cpu: 100m, memory: 120Mi}
+            limits: {cpu: "6", memory: 5Gi}
+          args: ["--model", "/models/Qwen3-4B-Q4_K_M.gguf", "--host", "0.0.0.0", "--port", "8000",
+                 "--alias", "qwen3-4b", "--parallel", "2", "--ctx-size", "16384", "--threads", "6",
+                 "--n-gpu-layers", "0", "--jinja", "--reasoning-budget", "0", "--chat-template-kwargs", '{"enable_thinking":false}', "--metrics"]

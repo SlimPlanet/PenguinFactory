@@ -17,6 +17,8 @@ class Card(BaseModel):
     issue_number: int
     state: State
     spec: Specification | None = None
+    a2a_task_id: str | None = None
+    review_task_id: str | None = None
     reviewed_hash: str | None = None
     head_sha: str | None = None
     pull_number: int | None = None
@@ -67,6 +69,18 @@ class Ledger:
         assert card is not None
         return card
 
+    async def record_delegation(self, card: Card, receipt: str) -> None:
+        async with self.db.connection() as conn:
+            saved = await conn.execute(
+                """UPDATE cards SET a2a_task_id = %s, review_task_id = %s
+                   WHERE item_id = %s AND state = %s AND a2a_task_id IS NOT DISTINCT FROM %s
+                     AND review_task_id IS NULL""",
+                (card.a2a_task_id or receipt, receipt if card.a2a_task_id else None,
+                 card.item_id, State.SPECIFICATION, card.a2a_task_id),
+            )
+            if saved.rowcount != 1:
+                raise ConcurrentUpdate(card.item_id)
+
     async def transition(
         self, card: Card, state: State, *, spec: Specification | None = None,
         reviewed_hash: str | None = None, head: str | None = None,
@@ -77,13 +91,21 @@ class Ledger:
             raise ValueError(f"{card.state} cannot transition to {state}")
         async with self.db.connection() as conn:
             cursor = await conn.execute(
-                """UPDATE cards SET state = %s, spec = coalesce(%s, spec),
-                       reviewed_hash = coalesce(%s, reviewed_hash),
-                       head_sha = coalesce(%s, head_sha), pull_number = coalesce(%s, pull_number),
-                       detail = %s, changed_at = now()
-                   WHERE item_id = %s AND state = %s RETURNING *""",
-                (state, Jsonb(spec.model_dump()) if spec else None, reviewed_hash, head, pull,
-                 detail, card.item_id, card.state),
+                """UPDATE cards SET state = %(next)s,
+                       spec = CASE WHEN %(reset)s THEN NULL ELSE coalesce(%(spec)s, spec) END,
+                       reviewed_hash = CASE WHEN %(reset)s THEN NULL
+                                            ELSE coalesce(%(hash)s, reviewed_hash) END,
+                       head_sha = coalesce(%(head)s, head_sha), pull_number = coalesce(%(pull)s, pull_number),
+                       a2a_task_id = CASE WHEN %(reset)s THEN NULL ELSE a2a_task_id END,
+                       review_task_id = CASE WHEN %(reset)s THEN NULL ELSE review_task_id END,
+                       detail = %(detail)s, changed_at = now()
+                   WHERE item_id = %(item)s AND state = %(previous)s RETURNING *""",
+                {
+                    "next": state, "previous": card.state, "item": card.item_id,
+                    "reset": state == State.BACKLOG,
+                    "spec": Jsonb(spec.model_dump()) if spec else None, "hash": reviewed_hash,
+                    "head": head, "pull": pull, "detail": detail,
+                },
             )
             row = await cursor.fetchone()
             if row is None:

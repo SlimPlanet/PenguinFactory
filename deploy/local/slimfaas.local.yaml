@@ -82,6 +82,25 @@ functions:
       timeoutSeconds: 2
       startupTimeoutSeconds: 120
 
+  minilm:
+    workingDirectory: "${PENGUIN_ROOT}"
+    command: ["${PENGUIN_ROOT}/.venv/bin/uvicorn", "penguin_factory.inference:main", "--factory", "--app-dir", "src", "--host", "127.0.0.1", "--port", "{port}"]
+    annotations:
+      SlimFaas/Function: "true"
+      SlimFaas/DefaultVisibility: "Public"
+      SlimFaas/MinActiveReplicas: "1"
+      SlimFaas/MinIdleReplicas: "0"
+      SlimFaas/TimeoutSecondBeforeSetReplicasMin: "15"
+      SlimFaas/NumberParallelRequest: "2"
+      SlimFaas/NumberParallelRequestPerPod: "2"
+      SlimFaas/Configuration: >-
+        {"DefaultAsync":{"HttpTimeout":90,"TimeoutRetries":[2,5,15],"HttpStatusRetries":[500,502,503,504],"DeadLetterQueue":{"Enabled":true,"MaxLength":100,"MaxAgeSeconds":86400}}}
+    health:
+      path: /health
+      periodSeconds: 1
+      timeoutSeconds: 2
+      startupTimeoutSeconds: 120
+
   assistant:
     workingDirectory: "${PENGUIN_ROOT}"
     command: ["${PENGUIN_ROOT}/.venv/bin/uvicorn", "penguin_factory.app:main", "--factory", "--app-dir", "src", "--host", "127.0.0.1", "--port", "{port}"]
@@ -108,6 +127,27 @@ functions:
     command: ["${PENGUIN_ROOT}/.venv/bin/uvicorn", "penguin_factory.app:main", "--factory", "--app-dir", "src", "--host", "127.0.0.1", "--port", "{port}"]
     environment:
       PENGUIN__ROLE: "po"
+    annotations:
+      SlimFaas/Function: "true"
+      SlimFaas/DefaultVisibility: "Public"
+      SlimFaas/MinActiveReplicas: "1"
+      SlimFaas/MinIdleReplicas: "0"
+      SlimFaas/TimeoutSecondBeforeSetReplicasMin: "15"
+      SlimFaas/NumberParallelRequest: "1"
+      SlimFaas/NumberParallelRequestPerPod: "1"
+      SlimFaas/Configuration: >-
+        {"DefaultAsync":{"HttpTimeout":90,"TimeoutRetries":[2,5,15],"HttpStatusRetries":[500,502,503,504],"DeadLetterQueue":{"Enabled":true,"MaxLength":100,"MaxAgeSeconds":86400}}}
+    health:
+      path: /health
+      periodSeconds: 1
+      timeoutSeconds: 2
+      startupTimeoutSeconds: 120
+
+  penguin-dev:
+    workingDirectory: "${PENGUIN_ROOT}"
+    command: ["${PENGUIN_ROOT}/.venv/bin/uvicorn", "penguin_factory.app:main", "--factory", "--app-dir", "src", "--host", "127.0.0.1", "--port", "{port}"]
+    environment:
+      PENGUIN__ROLE: "reviewer"
     annotations:
       SlimFaas/Function: "true"
       SlimFaas/DefaultVisibility: "Public"

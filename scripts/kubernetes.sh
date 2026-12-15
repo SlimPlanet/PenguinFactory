@@ -22,11 +22,11 @@ case "${1:-up}" in
       kind load docker-image --name "$cluster" localhost/penguin-developer:0.1.0
     fi
     docker build --target tick -t localhost/penguin-tick:0.1.0 .
-    docker build --target embedding -t localhost/penguin-embedding:0.1.0 .
+    docker build --target minilm -t localhost/penguin-minilm:0.1.0 .
     docker build -f Dockerfile.llm -t localhost/penguin-llm:0.1.0 .
     kind load docker-image --name "$cluster" \
       localhost/penguin-app:0.1.0 localhost/penguin-tick:0.1.0 \
-      localhost/penguin-embedding:0.1.0 localhost/penguin-llm:0.1.0
+      localhost/penguin-minilm:0.1.0 localhost/penguin-llm:0.1.0
     if [[ -n "${PENGUIN__GITHUB__TOKEN:-}" ]]; then
       github_env=("PENGUIN__DELIVERY__DEVELOPER_ENABLED=${PENGUIN__DELIVERY__DEVELOPER_ENABLED:-false}")
       for key in PENGUIN__GITHUB__{REPOSITORY,PROJECT_ID,CAMPAIGN,TOKEN,MCP_ENABLED,REQUEST_TIMEOUT}; do

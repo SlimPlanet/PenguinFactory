@@ -1,5 +1,16 @@
 # Lancer la Factory
 
+## Activer les traces en mode natif (facultatif)
+
+Dans le terminal qui lancera la Factory, démarrez Jaeger et le collecteur OpenTelemetry **avant** de lancer SlimFaas. Le collecteur reçoit les traces des services locaux sur le port 4318. Gardez cette variable dans ce terminal.
+
+```sh
+./scripts/observe.sh minimal
+export PENGUIN__TELEMETRY__ENDPOINT=http://127.0.0.1:4318
+```
+
+## Démarrer les services
+
 Dans le même terminal, choisissez **une** commande. Commencez en natif si vous découvrez SlimFaas. Les trois modes téléchargent et vérifient les modèles et préparent le vérificateur Docker dès que GitHub est configuré. Gardez ce terminal ouvert.
 
 - **Natif** · `./scripts/workshop.sh native` · [Console 8420](http://127.0.0.1:8420/function/api/)

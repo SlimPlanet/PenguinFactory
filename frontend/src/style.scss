@@ -107,3 +107,7 @@ td, th { padding: .6rem .25rem; border-bottom: 1px solid var(--line); }
   button { margin-bottom: .5rem; font-size: .82rem; padding: .5rem; }
   pre { font-size: .75rem; max-height: 16rem; overflow: auto; }
 }
+
+.conversation { overflow-wrap: anywhere; }
+.conversation article { border-inline-start: .2rem solid var(--line); padding-inline-start: .8rem; margin-block: 1rem; }
+.conversation p { margin-block: .4rem; }

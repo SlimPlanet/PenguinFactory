@@ -55,5 +55,7 @@ for _ in $(seq 1 45); do
 done
 curl -fsS "$gateway/function/api/api/documents" | jq -e 'any(.[]; .indexed > 0)'
 ./scripts/verify-transport.sh "$gateway" .local/evidence/transport
-npm --prefix frontend run e2e -- --grep-invert @github
+PYTHONPATH=src uv run --locked python scripts/verify-collaboration.py --gateway "$gateway" \
+  | tee .local/evidence/collaboration.log
+PENGUIN_TEST_A2A=1 npm --prefix frontend run e2e -- --grep-invert @github
 uv run --locked python scripts/qualify.py --gateway "$gateway" --output .local/evidence/model.json

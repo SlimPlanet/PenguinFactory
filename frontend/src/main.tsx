@@ -160,13 +160,47 @@ function Knowledge({ client }: { client: FactoryClient }) {
   </>;
 }
 
+function Conversations({ tasks }: { tasks: Task[] }) {
+  const groups = new Map<string, Task[]>();
+  for (const task of tasks) {
+    const group = groups.get(task.context_id) ?? [];
+    group.push(task);
+    groups.set(task.context_id, group);
+  }
+  function step(task: Task) {
+    switch (task.metadata?.skill) {
+      case "review": return { order: 2, label: "Developer → PO · Question" };
+      case "repair": return { order: 1, label: "QA → Developer · Correction" };
+      default: return task.history?.[0]?.metadata?.sender === "developer"
+        ? { order: 3, label: "PO → Developer · Revision" }
+        : { order: 1, label: "Manager → PO · Draft" };
+    }
+  }
+  return Array.from(groups, ([id, group]) => (
+    <section className="conversation" key={id}>
+      <h3>Conversation {id.slice(0, 8)}</h3>
+      {group.sort((a, b) => step(a).order - step(b).order).map(task => {
+        const result = task.artifacts?.[0]?.parts[0]?.data?.result;
+        return <article key={task.id}>
+          <strong>{step(task).label}</strong> · {task.status.state}
+          <p>{result?.question ?? result?.correction ?? result?.functional_need}</p>
+          {step(task).order === 3 && <ul>{result?.acceptance?.map((rule, i) => <li key={i}>{rule}</li>)}</ul>}
+          {result?.questions?.map((question, i) =>
+            <p key={i}>{step(task).order === 3 ? "Open question" : "Draft question"} · {question}</p>)}
+          <details><summary>Task {task.id.slice(0, 8)}</summary><pre>{JSON.stringify(task, null, 2)}</pre></details>
+        </article>;
+      })}
+    </section>
+  ));
+}
+
 function Chat({ client }: { client: FactoryClient }) {
   const [messages, setMessages] = useState<{ prompt: string; answer: string }[]>([]);
   const [tools, setTools] = useState<string[]>([]);
   const [sources, setSources] = useState<string[]>([]);
   const [error, setError] = useState("");
   const [running, setRunning] = useState(false);
-  const tasks = useData<Task[]>(client.tasks, []);
+  const tasks = useData<Task[]>(client.tasks, [], 5);
   async function send(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const form = event.currentTarget;
@@ -208,9 +242,7 @@ function Chat({ client }: { client: FactoryClient }) {
         {sources.map((source, i) => <details key={i}><summary>Tool result {i + 1}</summary><pre>{source}</pre></details>)}
         <div className="panel__heading"><h2>A2A tasks</h2><button onClick={() => void tasks.refresh()}>Refresh</button></div>
         <ErrorLine>{tasks.error}</ErrorLine>
-        {tasks.data.length ? tasks.data.map(task => <details key={task.id}>
-          <summary>{task.status.state} · {task.id}</summary><pre>{JSON.stringify(task, null, 2)}</pre>
-        </details>) : <Empty>Specification tasks appear after delegation.</Empty>}
+        {tasks.data.length ? <Conversations tasks={tasks.data} /> : <Empty>Agent exchanges will appear here.</Empty>}
       </section>
     </div>
   </>;

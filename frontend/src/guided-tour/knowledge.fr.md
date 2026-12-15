@@ -8,8 +8,11 @@ sequenceDiagram
     Manager->>SlimFaas: /async-function/knowledge/parse
     SlimFaas->>Knowledge: parse
     Knowledge->>PostgreSQL: fragments
-    Manager->>SlimFaas: /async-function/embedding
+    Manager->>SlimFaas: /async-function/embedding/index
     SlimFaas->>Embedding: batch
+    Embedding->>SlimFaas: /function/minilm/v1/embeddings
+    SlimFaas->>MiniLM: input
+    MiniLM-->>Embedding: 384 floats / fragment
     Embedding->>PostgreSQL: pgvector
 ```
 
@@ -22,6 +25,18 @@ curl -fsS -H 'Content-Type: application/json' \
 ```
 
 Vous devez retrouver le nom du document, sa version et le passage sur la division. Téléversez le même fichier une deuxième fois. La version reste inchangée. Si `indexed` vaut zéro, attendez un cycle et consultez la file embedding puis **Dead Letters**. Les Data Files expirent, les sources sont conservées dans PostgreSQL.
+
+## Observer les deux services d’inférence
+
+Le worker `embedding` prépare les lots et écrit les vecteurs dans PostgreSQL. `minilm` exécute FastEmbed avec MiniLM multilingue. Les recherches passent directement par la passerelle vers `minilm`. Le chat et les agents utilisent `llm`, qui sert Qwen3-4B avec llama.cpp. Sous Kubernetes, chaque modèle dispose de son propre Deployment.
+
+Attendez le retour à zéro des réplicas dans **Infrastructure**. Exécutez cette commande, puis observez `minilm`. Vous devez obtenir **384** et voir MiniLM démarrer seul. Après environ 15 secondes sans appel, il peut se rendormir.
+
+```sh
+curl -fsS -H 'Content-Type: application/json' \
+  -d '{"model":"sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2","input":"1.20 + 2.3"}' \
+  "$BASE/function/minilm/v1/embeddings" | jq '.data[0].embedding | length'
+```
 
 ![Capture de référence](../evidence/native-knowledge.png)
 

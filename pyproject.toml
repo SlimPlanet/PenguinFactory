@@ -24,7 +24,11 @@ dependencies = [
 
 [dependency-groups]
 dev = ["pytest>=9","pytest-asyncio>=1","ruff>=0.14","pyright>=1.1.400"]
-embeddings = ["fastembed>=0.10"]
+embeddings = [
+  "fastembed>=0.10", "fastapi>=0.168.1", "uvicorn>=0.57.0", "axa-fr-app-settings==0.4.4",
+  "httpx>=0.29", "opentelemetry-sdk>=1.38", "opentelemetry-exporter-otlp-proto-http>=1.38",
+  "opentelemetry-instrumentation-fastapi>=0.59b0", "opentelemetry-instrumentation-httpx>=0.59b0",
+]
 verifier = ["slimfaas-client==0.91.0"]
 code = ["microsoft-copilot-sdk==2.0.13"]
 

@@ -12,8 +12,9 @@ from opentelemetry.sdk.trace.export import BatchSpanProcessor
 from .settings import AppSettings
 
 
-def provider(settings: AppSettings) -> TracerProvider:
-    instance = TracerProvider(resource=Resource.create({"service.name": f"penguin-{settings.role}"}))
+def provider(settings: AppSettings, *, service: str | None = None) -> TracerProvider:
+    resource = Resource.create({"service.name": f"penguin-{service or settings.role}"})
+    instance = TracerProvider(resource=resource)
     if settings.telemetry.endpoint:
         instance.add_span_processor(BatchSpanProcessor(
             OTLPSpanExporter(endpoint=f"{settings.telemetry.endpoint.rstrip('/')}/v1/traces")

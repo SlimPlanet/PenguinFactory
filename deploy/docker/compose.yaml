@@ -112,10 +112,14 @@ services:
 
   embedding:
     <<: *python-function
-    image: localhost/penguin-embedding:0.1.0
-    build: {context: ../.., target: embedding}
     environment: {<<: *function-env, PENGUIN__ROLE: embedding}
     labels: {<<: *function-labels, app: embedding}
+
+  minilm:
+    image: localhost/penguin-minilm:0.1.0
+    build: {context: ../.., target: minilm}
+    expose: ["8000"]
+    labels: {<<: *function-labels, app: minilm, SlimFaas/NumberParallelRequest: "2", SlimFaas/NumberParallelRequestPerPod: "2"}
 
   assistant:
     <<: *python-function
@@ -126,6 +130,11 @@ services:
     <<: *python-function
     environment: {<<: *function-env, PENGUIN__ROLE: po}
     labels: {<<: *function-labels, app: penguin-po}
+
+  penguin-dev:
+    <<: *python-function
+    environment: {<<: *function-env, PENGUIN__ROLE: reviewer}
+    labels: {<<: *function-labels, app: penguin-dev}
 
   manager:
     <<: *python-function

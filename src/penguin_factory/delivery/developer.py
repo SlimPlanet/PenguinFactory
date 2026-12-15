@@ -1,7 +1,6 @@
 import ast
 import asyncio
 import json
-import logging
 import os
 import re
 import signal
@@ -11,24 +10,11 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Protocol
 
-import httpx
-from psycopg.types.json import Jsonb
 from pydantic import BaseModel, TypeAdapter
 
 from ..settings import AppSettings, DeliverySettings, GitHubSettings
-from .domain import CalculatorExample, State
-from .github import GitHub, ProjectCard, Pull
+from .domain import CalculatorExample
 from .storage import Card, Ledger
-
-logger = logging.getLogger(__name__)
-
-
-class UncertainPublication(RuntimeError):
-    pass
-
-
-class DevelopmentBusy(RuntimeError):
-    pass
 
 
 class NoSourceChange(ValueError):
@@ -174,10 +160,9 @@ class ContainerVerifier:
 
 class Developer:
     def __init__(
-        self, github: GitHub, ledger: Ledger, agent: CodeAgent, verifier: Verifier,
+        self, ledger: Ledger, agent: CodeAgent, verifier: Verifier,
         settings: DeliverySettings, git: GitHubSettings, path: str,
     ):
-        self.github = github
         self.ledger = ledger
         self.agent = agent
         self.verifier = verifier
@@ -185,89 +170,23 @@ class Developer:
         self.git = git
         self.path = path
 
-    async def _git(self, directory: Path, *args: str, publish: bool = False) -> str:
+    async def _git(self, directory: Path, *args: str) -> str:
         env = {
             "PATH": self.path, "HOME": str(directory.parent),
             "GIT_CONFIG_NOSYSTEM": "1", "GIT_TERMINAL_PROMPT": "0",
             "GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": "core.hooksPath", "GIT_CONFIG_VALUE_0": "/dev/null",
         }
-        token = self.git.token
-        if publish:
-            if token is None:
-                raise RuntimeError("Publication token is missing")
-            import base64
-
-            credential = base64.b64encode(f"x-access-token:{token.get_secret_value()}".encode()).decode()
-            env.update({
-                "GIT_CONFIG_COUNT": "2", "GIT_CONFIG_KEY_1": "http.https://github.com/.extraHeader",
-                "GIT_CONFIG_VALUE_1": f"Authorization: Basic {credential}",
-            })
         result = await run("git", *args, directory=directory, timeout=self.git.request_timeout, env=env)
         if result.status:
             raise RuntimeError(f"git {args[0]} exited with status {result.status}")
         return result.output
 
-    async def work(self, item: str) -> None:
-        async with self.ledger.lock(item) as locked:
-            if not locked:
-                raise DevelopmentBusy("This card is already being processed")
-            card = await self.ledger.get(item)
-            if card is None or card.state not in {State.QUEUED, State.CODING}:
-                return
-            field, board = await self.github.board()
-            remote = next((entry for entry in board if entry.id == item), None)
-            if remote is None:
-                raise RuntimeError("Card is absent from the configured workshop board")
-            if (card.spec is None or card.reviewed_hash != card.spec.fingerprint()
-                    or not card.spec.calculator_examples):
-                await self.ledger.transition(
-                    card, State.BLOCKED, detail="Le développeur attend la spécification approuvée.",
-                )
-                await self.github.move(field, item, State.BLOCKED)
-                return
-            if card.state == State.QUEUED:
-                card = await self.ledger.transition(card, State.CODING)
-            await self.github.move(field, item, State.CODING)
-            branch = self.github.feature_branch(card.issue_number)
-            try:
-                pull = await self.github.pull_for_branch(branch)
-                if pull is None:
-                    pull = await self._implement(card, remote, branch)
-                elif not card.head_sha or pull.head["sha"] != card.head_sha:
-                    raise UncertainPublication("La PR déjà ouverte ne correspond pas au commit vérifié.")
-            except UncertainPublication:
-                raise
-            except (RuntimeError, ValueError, TimeoutError) as error:
-                logger.warning("Development failed for issue %s: %s", card.issue_number, error)
-                detail = str(error) if isinstance(error, CodeGenerationError) else "Publication arrêtée."
-                await self.ledger.transition(card, State.FAILED, detail=detail)
-                await self.github.move(field, item, State.FAILED)
-                return
-            head = str(pull.head["sha"])
-            await self.ledger.transition(
-                card, State.TESTING, pull=pull.number, head=head,
-                detail=f"Le développeur a ouvert la PR #{pull.number} ({head[:8]}). Le QA attend la CI.",
-            )
-            await self.github.move(field, item, State.TESTING)
-
-    async def _implement(self, card: Card, remote: ProjectCard, branch: str) -> Pull:
+    async def generate(self, card: Card) -> VerifiedSources:
         assert card.spec is not None
-        async with self.ledger.db.connection() as conn:
-            row = await (await conn.execute(
-                "SELECT publish_attempted, head_sha, verified_sources FROM cards WHERE item_id = %s",
-                (card.item_id,),
-            )).fetchone()
-        assert row
-        if self.github.mcp is not None and row["verified_sources"] is not None:
-            sources = VerifiedSources.model_validate(row["verified_sources"])
-            return await self._publish_verified_sources(card, remote, branch, sources)
-        if row["publish_attempted"]:
-            raise UncertainPublication("Reconcile the pull request before retrying publication")
         with TemporaryDirectory(prefix="penguin-code-") as temporary:
             checkout = Path(temporary).resolve() / "repo"
             await self._git(Path(temporary), "clone", "--no-tags", "--branch", self.git.default_branch,
                             f"https://github.com/{self.git.repository}.git", str(checkout))
-            await self._git(checkout, "switch", "-c", branch)
             target = "src/penguin_calculator/operations.py"
             scaffold_route = self._has_empty_router(checkout / target)
             prompt = (
@@ -325,51 +244,10 @@ class Developer:
                 raise CodeGenerationError(
                     f"La publication s’arrête après {attempts} tentatives. {last_summary}",
                 )
-            if self.github.mcp is not None:
-                paths = await self._git(checkout, "diff", "--cached", "--name-only", "-z")
-                files = {path: (checkout / path).read_text() for path in paths.rstrip("\0").split("\0")}
-                base = await self._git(checkout, "rev-parse", "HEAD")
-                sources = VerifiedSources(base=base, files=files)
-                async with self.ledger.db.connection() as conn:
-                    await conn.execute("UPDATE cards SET verified_sources = %s WHERE item_id = %s",
-                                       (Jsonb(sources.model_dump()), card.item_id))
-                await self.ledger.report(card, "Candidat vérifié conservé avant l’envoi par MCP.")
-                return await self._publish_verified_sources(card, remote, branch, sources)
-            await self._git(checkout, "-c", "user.name=Penguin Factory",
-                            "-c", "user.email=penguin-factory@users.noreply.github.com",
-                            "commit", "-m", f"Implement calculator issue #{card.issue_number}")
-            head = await self._git(checkout, "rev-parse", "HEAD")
-            await self._git(checkout, "push", "origin", f"HEAD:refs/heads/{branch}", publish=True)
-            async with self.ledger.db.connection() as conn:
-                await conn.execute(
-                    "UPDATE cards SET head_sha = %s, publish_attempted = true WHERE item_id = %s",
-                    (head, card.item_id),
-                )
-            try:
-                return await self.github.open_pull(remote.content.title, branch, card.issue_number)
-            except (httpx.HTTPError, RuntimeError) as error:
-                raise UncertainPublication("Reconcile the pull request before retrying") from error
-
-    async def _publish_verified_sources(
-        self, card: Card, remote: ProjectCard, branch: str, sources: VerifiedSources,
-    ) -> Pull:
-        try:
-            head = await self.github.publish_sources(
-                branch, sources.base, sources.files, f"Implement calculator issue #{card.issue_number}",
-            )
-            async with self.ledger.db.connection() as conn:
-                await conn.execute(
-                    "UPDATE cards SET head_sha = %s, publish_attempted = true WHERE item_id = %s",
-                    (head, card.item_id),
-                )
-            pull = await self.github.open_pull(remote.content.title, branch, card.issue_number)
-            if pull.head["sha"] != head:
-                raise RuntimeError("The pull request head differs from the verified commit")
-            return pull
-        except (httpx.HTTPError, RuntimeError, TimeoutError) as error:
-            raise UncertainPublication(
-                f"Publication MCP à reprendre pour l’issue #{card.issue_number}",
-            ) from error
+            paths = await self._git(checkout, "diff", "--cached", "--name-only", "-z")
+            files = {path: (checkout / path).read_text() for path in paths.rstrip("\0").split("\0")}
+            base = await self._git(checkout, "rev-parse", "HEAD")
+            return VerifiedSources(base=base, files=files)
 
     async def _format_module(self, checkout: Path, target: str) -> None:
         module = checkout / target

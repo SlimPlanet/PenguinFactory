@@ -18,6 +18,7 @@ export interface FactoryClient {
   board(): Promise<Card[]>;
   newNeed(title: string, body: string, key: string): Promise<{ issue: number }>;
   approve(id: string): Promise<void>;
+  control(id: string, action: "stop" | "retry", run: string | null): Promise<void>;
   tasks(): Promise<Task[]>;
   chat(prompt: string, observer: ChatObserver): Promise<void>;
   cancelChat(): void;
@@ -71,6 +72,7 @@ export function createClient(base: URL, transport: typeof fetch): FactoryClient 
     search: (text) => post("search", { text }),
     board: () => request("board"),
     newNeed: (title, body, key) => post("needs", { title, body, idempotency_key: key }),
+    control: (id, action, run) => post(`board/${id}/${action}`, {run_id: run}),
     approve: (id) => post(`board/${id}/approve`, {}),
     tasks: () => request("tasks"),
     async chat(prompt, observer) {

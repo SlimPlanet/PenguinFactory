@@ -5,8 +5,9 @@ event-driven agents. SlimFaaS wakes services on demand and manages durable
 HTTP delivery. PostgreSQL and pgvector track the workshop and its knowledge
 base. llama.cpp and FastEmbed run local models from verified files.
 
-- [Workshop](https://slimplanet.github.io/PenguinFactory/)
-- [Guide d’installation pas à pas](https://slimplanet.github.io/PenguinFactory/guided-tour/)
+- [English project guide](https://slimplanet.github.io/PenguinFactory/guided-tour/?lang=en)
+- [Three-hour workshop](https://slimplanet.github.io/PenguinFactory/workshop/)
+- [Projet complet en français](https://slimplanet.github.io/PenguinFactory/guided-tour/)
 - [Calculator starter](https://github.com/SlimPlanet/PenguinCalculator)
 - [Architecture](docs/architecture.md)
 - [Qualification and known gaps](PROGRESS.md)
@@ -26,11 +27,14 @@ Open `/function/api/` on the selected port and upload
 `workshop/fixtures/calculator-engineering.md`. In the SlimFaaS dashboard, open
 **Live Stream → Traffic**, select a running replica, then open **Logs**.
 The guided tour covers prerequisites, GitHub setup and the first exercise.
-Use the native mode with GitHub credentials for the complete developer loop.
+With GitHub configured, each approved calculator card gets its own SlimFaas Job.
+In Compose and Kind, keep the launcher open for the local WebSocket verifier.
+Read [the upgrade instructions](docs/upgrade.md) before reusing a previous deployment.
 
 ## Verify the build
 
 ```sh
+uv sync --locked --group code --group embeddings --group verifier
 uv run --locked ruff check src tests
 uv run --locked pyright
 uv run --locked pytest
@@ -38,6 +42,8 @@ npm --prefix frontend ci
 npm --prefix frontend run build
 cd frontend
 npx playwright install chromium
+npm run pages
+npm run test:pages
 npm run e2e
 ```
 

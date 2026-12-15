@@ -17,6 +17,10 @@ case "${1:-up}" in
       kind create cluster --name "$cluster" --kubeconfig "$config" --image "$node_image" --wait 120s
     fi
     docker build --target app -t localhost/penguin-app:0.1.0 .
+    if [[ "${PENGUIN__DELIVERY__DEVELOPER_ENABLED:-false}" == true ]]; then
+      docker build --target developer -t localhost/penguin-developer:0.1.0 .
+      kind load docker-image --name "$cluster" localhost/penguin-developer:0.1.0
+    fi
     docker build --target tick -t localhost/penguin-tick:0.1.0 .
     docker build --target embedding -t localhost/penguin-embedding:0.1.0 .
     docker build -f Dockerfile.llm -t localhost/penguin-llm:0.1.0 .
@@ -24,7 +28,7 @@ case "${1:-up}" in
       localhost/penguin-app:0.1.0 localhost/penguin-tick:0.1.0 \
       localhost/penguin-embedding:0.1.0 localhost/penguin-llm:0.1.0
     if [[ -n "${PENGUIN__GITHUB__TOKEN:-}" ]]; then
-      github_env=()
+      github_env=("PENGUIN__DELIVERY__DEVELOPER_ENABLED=${PENGUIN__DELIVERY__DEVELOPER_ENABLED:-false}")
       for key in PENGUIN__GITHUB__{REPOSITORY,PROJECT_ID,CAMPAIGN,TOKEN,MCP_ENABLED,REQUEST_TIMEOUT}; do
         value="${!key:-}"
         if [[ "$value" == *$'\n'* || "$value" == *$'\r'* ]]; then
@@ -48,8 +52,12 @@ case "${1:-up}" in
     kube -n penguin-factory rollout status deployment/api --timeout=150s
     ;;
   forward)
+    ports=("${PENGUIN_FORWARD_PORT:-8420}:5000")
+    if [[ "${PENGUIN__DELIVERY__DEVELOPER_ENABLED:-false}" == true ]]; then
+      ports+=("${PENGUIN_WS_PORT:-8425}:5003")
+    fi
     exec kubectl --kubeconfig "$config" --context "kind-$cluster" -n penguin-factory \
-      port-forward --address 127.0.0.1 svc/slimfaas-http "${PENGUIN_FORWARD_PORT:-8420}:5000"
+      port-forward --address 127.0.0.1 svc/slimfaas-http "${ports[@]}"
     ;;
   down)
     kube delete -k deploy/kubernetes --ignore-not-found

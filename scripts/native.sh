@@ -5,7 +5,7 @@ root=$(cd -- "$(dirname -- "$0")/.." && pwd)
 cd "$root"
 export PENGUIN_ROOT="$root"
 export PENGUIN_LLAMA="${PENGUIN_LLAMA:-$root/.local/llama/llama-b13171/llama-server}"
-runtime="${PENGUIN_RUNTIME:-$root/.local/slimfaas/runtime/SlimFaas}"
+runtime="${PENGUIN_RUNTIME:-$(cat .local/slimfaas/current 2>/dev/null || true)}"
 
 case "${1:-up}" in
   db)

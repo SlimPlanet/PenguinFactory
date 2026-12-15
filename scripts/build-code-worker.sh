@@ -1,8 +1,12 @@
 #!/usr/bin/env bash
 set -euo pipefail
 cd "$(dirname "$0")/.."
-uv sync --locked --group embeddings --group code
-./scripts/install-copilot-runtime.sh
+uv sync --locked --group embeddings --group code --group verifier
+if [[ "${1:-native}" == native ]]; then
+  ./scripts/install-copilot-runtime.sh
+else
+  ./scripts/install-copilot-runtime.sh fetch "$(docker info --format '{{.Architecture}}')"
+fi
 
 work=$(mktemp -d)
 trap 'rm -rf -- "$work"' EXIT

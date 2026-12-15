@@ -68,6 +68,7 @@ class DeliverySettings(StrictSettingsModel):
     max_attempts: Positive
     item_budget: Positive
     developer_enabled: bool
+    remote_verifier: bool = False
     copilot_runtime: Path
     code_tool_budget: Positive
     container_command: str
@@ -108,6 +109,9 @@ def load_settings() -> AppSettings:
     if profile not in {"local", "test", "kubernetes"}:
         raise ValueError(f"Unknown settings profile {profile!r}")
     root = Path(__file__).resolve().parents[2]
+    runtime = root / ".local/copilot-current"
+    if runtime.is_file():
+        os.environ.setdefault("PENGUIN__DELIVERY__COPILOT_RUNTIME", str(root / runtime.read_text().strip()))
     return (
         ConfigurationBuilder(AppSettings)
         .add_yaml_file(str(root / "settings.yaml"))

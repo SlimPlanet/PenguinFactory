@@ -91,3 +91,100 @@ async def test_real_postgresql_keeps_transition_and_report_for_delivery() -> Non
             await conn.execute("DELETE FROM card_events WHERE item_id = %s", (item,))
             await conn.execute("DELETE FROM cards WHERE item_id = %s", (item,))
         await db.pool.close()
+
+
+async def test_job_stop_retry_and_replayed_receipt_are_fenced() -> None:
+    from uuid import UUID
+
+    from penguin_factory.delivery.domain import CalculatorExample, Specification
+    from penguin_factory.delivery.github import GitHub, Issue, ProjectField, Pull
+    from penguin_factory.delivery.runs import Development
+
+    settings = load_settings()
+    db = Database(settings.database)
+    ledger = Ledger(db)
+    item = str(uuid4())
+    specification = Specification(
+        functional_need="Add strings", architecture=["Decimal"], non_functional=["Exact"],
+        acceptance=["1 + 2 = 3"], unit_tests=["1 + 2"], integration_tests=["POST"],
+        e2e_scenarios=["3"], success_conditions=["CI"], questions=[], references=["rules"],
+        calculator_examples=[CalculatorExample(operation="add", left="1", right="2", result="3", error=None)],
+    )
+    remote = ProjectCard.model_validate({
+        "id": item, "status": "Queued", "content": {
+            "id": item, "number": uuid4().int % 1_000_000_000, "title": "Jobs",
+            "body": "Approval", "url": "https://example.com/",
+            "repository": {"nameWithOwner": settings.github.repository},
+        },
+    })
+    submitted: list[UUID] = []
+    deleted: list[str] = []
+
+    class Board(GitHub):
+        async def board(self) -> tuple[ProjectField, list[ProjectCard]]:
+            return ProjectField(id="field", options=[]), [remote]
+
+        async def move(self, field: ProjectField, item_id: str, state: State) -> None:
+            remote.status = state
+
+        async def specification_matches(self, issue: Issue, specification: Specification) -> bool:
+            return True
+
+        async def branch_exists(self, branch: str) -> bool:
+            return False
+
+        async def pull_for_branch(self, branch: str) -> Pull | None:
+            return None
+
+    def transport(request: httpx.Request) -> httpx.Response:
+        import json
+        if request.method == "POST":
+            submitted.append(UUID(json.loads(request.content)["Args"][0]))
+            return httpx.Response(202, json={"Id": str(len(submitted))})
+        if request.method == "DELETE":
+            deleted.append(request.url.path)
+            return httpx.Response(200)
+        return httpx.Response(200, json=[
+            {"Id": str(i + 1), "Status": "Running"} for i in range(len(submitted))
+        ])
+
+    async with db.pool, httpx.AsyncClient(transport=httpx.MockTransport(transport)) as client:
+        await db.migrate(Path("migrations"))
+        controller = Development(ledger, Board(client, settings.github), Gateway(settings.gateway, client))
+        try:
+            card = await ledger.register(remote)
+            card = await ledger.transition(card, State.SPECIFICATION)
+            card = await ledger.transition(card, State.TO_REVIEW, spec=specification)
+            card = await ledger.transition(card, State.READY, reviewed_hash=specification.fingerprint())
+            await ledger.transition(card, State.QUEUED)
+            await controller.reconcile()
+            await controller.reconcile()
+            assert len(submitted) == 1
+            first = submitted[0]
+            await controller.control(item, "stop", first)
+            assert deleted == ["/job/penguin-developer/1"]
+            assert await controller.active(item) is None
+            await controller.control(item, "retry", first)
+            approved = await ledger.get(item)
+            assert approved and approved.state == State.READY
+            remote.status = State.FAILED  # Simulate a lost GitHub move following the local commit.
+            await controller.reconcile()
+            assert remote.status == State.READY
+            await ledger.transition(approved, State.QUEUED)
+            await controller.reconcile()
+            assert len(set(submitted)) == 2
+            assert deleted == ["/job/penguin-developer/1"] * 3
+            with pytest.raises(ValueError):
+                await controller.control(item, "stop", first)
+            async with db.connection() as conn:
+                late = await conn.execute(
+                    "UPDATE development_runs SET status='verified' WHERE id = %s AND status='running'",
+                    (first,),
+                )
+                assert late.rowcount == 0
+            assert [entry["status"] for entry in await ledger.history(item)] == ["submitted", "stopped"]
+        finally:
+            async with db.connection() as conn:
+                await conn.execute("DELETE FROM outbox WHERE body->>'item_id' = %s", (item,))
+                await conn.execute("DELETE FROM card_events WHERE item_id = %s", (item,))
+                await conn.execute("DELETE FROM cards WHERE item_id = %s", (item,))

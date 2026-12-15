@@ -1,15 +1,16 @@
 import { resolve } from "node:path";
 import { defineConfig } from "vite";
 
-export default defineConfig({
+export default defineConfig(({mode}) => ({
   base: "./",
   build: {
-    rollupOptions: {
+    outDir: mode === "pages" ? "dist-pages" : "dist",
+    rolldownOptions: {
       input: {
-        factory: resolve("index.html"),
+        factory: resolve(mode === "pages" ? "pages.html" : "index.html"),
         workshop: resolve("workshop/index.html"),
         guidedTour: resolve("guided-tour/index.html"),
       },
     },
   },
-});
+}));

@@ -16,6 +16,7 @@ x-function-env: &function-env
 
 x-delivery-env: &delivery-env
   <<: *function-env
+  PENGUIN__DELIVERY__DEVELOPER_ENABLED: "${PENGUIN__DELIVERY__DEVELOPER_ENABLED:-false}"
   PENGUIN__GITHUB__REPOSITORY:
   PENGUIN__GITHUB__PROJECT_ID:
   PENGUIN__GITHUB__CAMPAIGN:
@@ -32,20 +33,39 @@ x-python-function: &python-function
 
 services:
   slimfaas:
-    image: axaguildev/slimfaas:0.89.2
+    image: axaguildev/slimfaas:0.91.0
     container_name: penguin-factory-docker-slimfaas
     hostname: penguin-factory-docker-slimfaas
     networks:
       default:
         aliases: [slimfaas-http]
     user: "0:0"
-    ports: ["127.0.0.1:${PENGUIN_DOCKER_PORT:-8426}:5000"]
+    ports:
+      - "127.0.0.1:${PENGUIN_DOCKER_PORT:-8426}:5000"
+      - "127.0.0.1:${PENGUIN_WS_PORT:-8427}:5003"
     environment:
       DOCKER_HOST: unix:///var/run/docker.sock
       ASPNETCORE_URLS: http://0.0.0.0:5000
       SlimFaas__Orchestrator: Docker
       SlimFaas__Namespace: penguin-factory-docker
       SlimFaas__BaseSlimDataUrl: http://localhost:3262/
+      SlimFaas__JobsConfiguration: |
+        {
+          "Configurations": {
+            "penguin-tick": {
+              "Image": "localhost/penguin-tick:0.1.0", "Visibility": "Private",
+              "NumberParallelJob": 1, "TtlSecondsAfterFinished": 120,
+              "BackoffLimit": 0, "RestartPolicy": "Never"
+            },
+            "penguin-developer": {
+              "Image": "localhost/penguin-developer:0.1.0", "Visibility": "Private",
+              "NumberParallelJob": 1, "TtlSecondsAfterFinished": 3600,
+              "Resources": {"Requests":{"cpu":"100m","memory":"256Mi"},"Limits":{"cpu":"2","memory":"2Gi"}},
+              "BackoffLimit": 0, "RestartPolicy": "Never"
+            }
+          },
+          "Schedules": {"penguin-tick":[{"Schedule":"* * * * *","Args":[]}]}
+        }
       SlimFaas__ExposeLogs: "true"
       SlimData__Directory: /database
       SlimData__BackupDirectory: /backup
@@ -82,6 +102,7 @@ services:
     labels:
       <<: *function-labels
       app: api
+      SlimFaas/SubscribeStream: "Public:penguin-activity:BroadcastAll"
       SlimFaas/MinIdleReplicas: "1"
 
   knowledge:
@@ -111,11 +132,6 @@ services:
     environment: {<<: *delivery-env, PENGUIN__ROLE: manager}
     labels: {<<: *function-labels, app: manager}
 
-  developer:
-    <<: *python-function
-    environment: {<<: *function-env, PENGUIN__ROLE: developer}
-    labels: {<<: *function-labels, app: developer}
-
   penguin-qa:
     <<: *python-function
     environment: {<<: *delivery-env, PENGUIN__ROLE: qa}
@@ -133,10 +149,12 @@ services:
   tick:
     image: localhost/penguin-tick:0.1.0
     build: {context: ../.., target: tick}
-    depends_on: [slimfaas, api]
-    entrypoint: ["/bin/sh", "-c"]
-    command:
-      - while sleep 60; do python /app/scripts/tick.py http://slimfaas-http:5000 manager penguin-qa; done
+    profiles: [jobs]
+
+  code-job:
+    image: localhost/penguin-developer:0.1.0
+    build: {context: ../.., target: developer}
+    profiles: [jobs]
 
 volumes:
   slimdata:

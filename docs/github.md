@@ -53,15 +53,14 @@ attempt receives the verifier's diagnostics. To use a separate coding model, set
 `PENGUIN__MODELS__CODE_LLM_URL` and `PENGUIN__MODELS__CODE_LLM_NAME`.
 For the empty calculator starter, the worker supplies the typed HTTP adapter and
 the SDK generates the arithmetic function. Existing arithmetic modules are edited
-as complete modules. The native developer's idle window matches its maximum job
-delivery timeout so the process can finish repairs during a single job.
+as complete modules. The repair loop runs inside one SlimFaas Job.
 
 After diagnosing a failed coding attempt, use the same campaign settings and
 run `PYTHONPATH=src uv run --locked python scripts/retry-development.py ISSUE_NUMBER`.
 The command requires the exact reviewed specification and checks that no
 branch or pull request exists before requeuing the same issue.
 
-## Native developer
+## Developer setup
 
 ```sh
 ./scripts/build-code-worker.sh
@@ -78,8 +77,13 @@ Arithmetic exercises use `POST /api/calculate` with `operation`, `left`,
 and `right` as JSON strings. A normal response has a string `result`.
 Division by zero returns HTTP 422 with `detail.code=division_by_zero`.
 UI-only cards need a separately approved acceptance adapter. PR review and
-merging remain human. The Kubernetes developer profile currently leaves
-development disabled because its pod has no independent verifier integration.
+merging remain human. Use the workshop launcher to start the WebSocket verifier in Docker and Kind.
+The launcher forwards port 8427 or 8425 on loopback. Keep the terminal open.
+For all three modes, stop and retry from the card. The API accepts a JSON body
+containing the latest run_id on POST /api/board/{item_id}/stop and /retry.
+Use the CLI retry option --gateway for ports other than 8420. A stopped
+attempt appears in Failed with the stopped diagnostic. Once publication starts,
+inspect GitHub before taking any recovery action.
 
 - [GitHub Projects API authentication](https://docs.github.com/en/issues/planning-and-tracking-with-projects/automating-your-project/using-the-api-to-manage-projects)
 - [Copilot SDK local providers](https://github.com/microsoft/copilot-sdk/blob/main/docs/auth/byok.md)

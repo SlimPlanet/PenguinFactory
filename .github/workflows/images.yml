@@ -10,21 +10,21 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - uses: astral-sh/setup-uv@v6
+      - uses: astral-sh/setup-uv@v10.4.2
         with:
-          version: "0.9.0"
-      - uses: actions/cache@v4
+          version: "0.13.15"
+      - uses: actions/cache@v6
         with:
           path: models
           key: offline-models-${{ hashFiles('scripts/prepare-models.py') }}
       - run: uv run --locked python scripts/prepare-models.py
       - run: ./scripts/install-llama-linux.sh all
-      - uses: docker/setup-qemu-action@v3
-      - uses: docker/setup-buildx-action@v3
-      - uses: docker/login-action@v3
+      - uses: docker/setup-qemu-action@v4
+      - uses: docker/setup-buildx-action@v4
+      - uses: docker/login-action@v4
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
@@ -34,7 +34,7 @@ jobs:
           REVISION: ${{ github.sha }}
         run: |
           prefix="${PREFIX,,}"
-          for target in app embedding tick; do
+          for target in app embedding tick developer; do
             docker buildx build --platform linux/arm64,linux/amd64 --target "$target" \
               -t "$prefix/$target:$REVISION" --push .
           done

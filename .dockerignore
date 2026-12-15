@@ -7,7 +7,11 @@
 **/.ruff_cache
 frontend/node_modules
 frontend/dist
+frontend/dist-pages
 frontend/test-results
+deploy/certificates/*
+!deploy/certificates/.gitignore
+!deploy/certificates/workshop.crt
 models/*.part
 models/*.download
 .env

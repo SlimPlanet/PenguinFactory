@@ -8,9 +8,18 @@ flowchart LR
     SlimFaas --> API
     API --> PostgreSQL
     SlimFaas --> SlimData
-    Tick --> Manager --> Developer
+    API --> MiniLM
+    Embedding --> MiniLM
+    Tick --> Manager
+    Manager -->|A2A| PO
+    Manager -->|A2A| Reviewer
+    Reviewer -->|A2A| PO
+    PO --> Qwen
+    Reviewer --> Qwen
+    Manager -->|Job| Developer
     Developer --> Qwen
     Developer --> Verifier
+    Developer -->|A2A| QA
     Manager --> GitHub
     QA --> GitHub
 ```

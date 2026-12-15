@@ -5,7 +5,9 @@ from typing import Annotated, Literal
 from axa_fr_app_settings import ConfigurationBuilder, StrictSettingsModel
 from pydantic import Field, SecretStr, model_validator
 
-type Role = Literal["api", "knowledge", "embedding", "assistant", "po", "manager", "developer", "qa"]
+type Role = Literal[
+    "api", "knowledge", "embedding", "assistant", "po", "reviewer", "manager", "developer", "qa",
+]
 Positive = Annotated[int, Field(gt=0)]
 
 

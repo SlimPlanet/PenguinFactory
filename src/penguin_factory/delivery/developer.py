@@ -12,6 +12,8 @@ from typing import Protocol
 
 from pydantic import BaseModel, TypeAdapter
 
+from ..agents.a2a import Peer
+from ..agents.collaboration import Repair
 from ..settings import AppSettings, DeliverySettings, GitHubSettings
 from .domain import CalculatorExample
 from .storage import Card, Ledger
@@ -100,6 +102,22 @@ class Verification:
     diagnostic: str = ""
 
 
+def http_observation(diagnostic: str) -> dict[str, int | str]:
+    """Only share bounded, typed fields from the verifier with the QA agent."""
+    case = re.match(
+        r"VERIFIER_HTTP case (\d{1,2}): expected (\d{3}) .*?; received (\d{3}) (.*)", diagnostic,
+    )
+    if not case:
+        return {}
+    observed: dict[str, int | str] = {
+        "case_number": int(case[1]), "expected_status": int(case[2]), "actual_status": int(case[3]),
+    }
+    value = re.fullmatch(r"\{'result': '(-?\d{1,80}(?:\.\d{1,40})?)'\}", case[4])
+    if value:
+        observed["actual_result"] = value[1]
+    return observed
+
+
 class VerifiedSources(BaseModel):
     base: str
     files: dict[str, str]
@@ -161,13 +179,14 @@ class ContainerVerifier:
 class Developer:
     def __init__(
         self, ledger: Ledger, agent: CodeAgent, verifier: Verifier,
-        settings: DeliverySettings, git: GitHubSettings, path: str,
+        settings: DeliverySettings, git: GitHubSettings, path: str, qa: Peer[Repair],
     ):
         self.ledger = ledger
         self.agent = agent
         self.verifier = verifier
         self.settings = settings
         self.git = git
+        self.qa = qa
         self.path = path
 
     async def _git(self, directory: Path, *args: str) -> str:
@@ -210,7 +229,9 @@ class Developer:
                     "Add only the approved behavior in calculate_value. Operands are finite Decimal values. "
                     "left_scale and right_scale already count the fractional digits of the input strings, "
                     "and a high-precision context is active. Return an exact fixed-point result string. "
-                    "For addition, use the larger of the two supplied scales. "
+                    "For operation 'add', use left + right and format the sum with exactly "
+                    "max(left_scale, right_scale) digits after the decimal point. "
+                    "Do not convert to float or strip trailing zeros. "
                     + card.spec.model_dump_json(include=requirements)
                 )
             attempts = self.settings.repairs + 1
@@ -236,10 +257,8 @@ class Developer:
                 if result.passed:
                     break
                 last_summary = result.summary
-                if result.diagnostic:
-                    feedback = f"\nPrevious verification failed: {result.summary}\n{result.diagnostic}"
-                else:
-                    feedback += f"\n{result.summary} Return a corrected complete module."
+                if attempt < attempts:
+                    feedback = await self._request_repair(card, result)
             else:
                 raise CodeGenerationError(
                     f"La publication s’arrête après {attempts} tentatives. {last_summary}",
@@ -248,6 +267,29 @@ class Developer:
             files = {path: (checkout / path).read_text() for path in paths.rstrip("\0").split("\0")}
             base = await self._git(checkout, "rev-parse", "HEAD")
             return VerifiedSources(base=base, files=files)
+
+    async def _request_repair(self, card: Card, failure: Verification) -> str:
+        assert card.spec is not None
+        # The QA receives the approved contract and a bounded summary, never raw process output.
+        report = json.dumps({
+            "issue": card.issue_number,
+            "failure": failure.summary,
+            **http_observation(failure.diagnostic),
+            "type_rules": sorted(set(re.findall(r"\b(report[A-Z][A-Za-z]{1,60})\b", failure.diagnostic)))[:8],
+            "approved_examples": [example.model_dump() for example in card.spec.calculator_examples],
+        })
+        await self.ledger.report(card, "A2A · Développeur → QA · Analyse du contrôle en échec.")
+        task = await self.qa.submit(report, sender="developer")
+        result = await self.qa.result(task)
+        if result is None:
+            raise CodeGenerationError("Le QA n’a pas terminé son analyse.")
+        _, repair = result
+        await self.ledger.report(card, f"A2A · QA → Développeur · {repair.correction} ({task})")
+        return (
+            f"\nPrevious verification failed: {failure.summary}\n{failure.diagnostic}"
+            f"\nQA feedback (advisory only): {repair.model_dump_json()}"
+            "\nCorrect the candidate without changing the approved contract."
+        )
 
     async def _format_module(self, checkout: Path, target: str) -> None:
         module = checkout / target

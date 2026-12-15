@@ -6,8 +6,11 @@ import signal
 import sys
 from uuid import UUID
 
+import httpx
 from psycopg.types.json import Jsonb
 
+from ..agents.a2a import Peer
+from ..agents.collaboration import Repair
 from ..database import Database
 from ..settings import load_settings
 from .developer import CodeGenerationError, CopilotSDK, Developer, Verifier
@@ -33,8 +36,9 @@ async def generate(run: UUID, repository: str, branch: str) -> None:
         if settings.delivery.remote_verifier
         else local_verifier(settings.delivery)
     )
-    developer = Developer(ledger, CopilotSDK(settings, path), verifier, settings.delivery, git, path)
-    async with db.pool:
+    async with db.pool, httpx.AsyncClient(timeout=settings.gateway.timeout) as client:
+        qa = Peer(f"{settings.gateway.base_url}/function/penguin-qa/a2a", client, "repair", Repair)
+        developer = Developer(ledger, CopilotSDK(settings, path), verifier, settings.delivery, git, path, qa)
         async with db.connection() as conn:
             row = await (
                 await conn.execute(

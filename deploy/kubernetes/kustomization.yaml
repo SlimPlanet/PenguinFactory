@@ -6,3 +6,4 @@ resources:
   - postgres.yaml
   - slimfaas.yaml
   - functions.yaml
+  - inference.yaml

@@ -11,8 +11,10 @@
 3. Upgrade all members together. SlimData now uses SLDC/7. Do not mix protocols.
    Run the same workshop launcher in the chosen mode. The native installer
    selects a versioned directory after a SHA-256 check. The API applies migration
-   006 on startup. It fences unsubmitted legacy HTTP deliveries and flags
-   interrupted unpublished cards for inspection. Remove the obsolete developer
+   006 on startup to flag interrupted legacy HTTP deliveries. Migration 007
+   adds the developer review task ID to cards. Rebuild the app, minilm and llm
+   images together. Check that `penguin-dev`, `minilm`, `embedding` and `llm`
+   appear in `/status-functions`. Existing 384-dimensional vectors remain valid. Remove the obsolete developer
    Deployment in an existing workshop namespace once old deliveries have drained.
 4. Check /ready and /status-jobs, the board and the latest verified head.
    Reconcile any published branch before requeuing a card. For rollback, stop

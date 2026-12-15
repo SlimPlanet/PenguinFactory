@@ -81,7 +81,11 @@ class Specification(BaseModel):
     integration_tests: list[Text]
     e2e_scenarios: list[Text]
     success_conditions: list[Text]
-    questions: list[Text]
+    questions: list[Text] = Field(
+        description=(
+            "Use [] for a complete brief. Only include unresolved product decisions blocking the API."
+        ),
+    )
     references: list[Text]
     calculator_examples: list[CalculatorExample] = Field(
         default_factory=lambda: list[CalculatorExample](), max_length=12,

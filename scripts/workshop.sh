@@ -93,7 +93,7 @@ case "$1" in
   docker)
     docker_arch=$(docker info --format '{{.Architecture}}')
     ./scripts/install-llama-linux.sh "$docker_arch"
-    docker_compose build api embedding llm tick
+    docker_compose build api minilm llm tick
     if [[ "$PENGUIN__DELIVERY__DEVELOPER_ENABLED" == true ]]; then
       docker_compose build code-job
     fi
@@ -101,7 +101,7 @@ case "$1" in
     # SlimFaaS counts created containers as pending replicas. Seed exited containers
     # so their configurations are discoverable without loading every worker and model.
     export COMPOSE_IGNORE_ORPHANS=true
-    for function in knowledge embedding assistant penguin-po manager penguin-qa llm; do
+    for function in knowledge embedding minilm assistant penguin-po penguin-dev manager penguin-qa llm; do
       docker_compose run --no-deps -T --entrypoint /bin/true "$function"
     done
     docker_compose up -d --no-build api slimfaas

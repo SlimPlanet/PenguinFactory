@@ -11,7 +11,6 @@ import httpx
 import httpx2
 import truststore
 from fasta2a.pydantic_ai import agent_to_a2a  # pyright: ignore[reportMissingTypeStubs]
-from fasta2a.schema import Skill  # pyright: ignore[reportMissingTypeStubs]
 from fastapi import BackgroundTasks, FastAPI, File, HTTPException, Request, UploadFile
 from fastapi.responses import Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
@@ -23,16 +22,25 @@ from pydantic_ai.usage import UsageLimits
 from starlette.middleware.base import RequestResponseEndpoint
 
 from . import telemetry
-from .agents.a2a import A2ASpecifier, TaskStorage
-from .agents.models import Embedding, Library, assistant, product_owner, tool_server
+from .agents.a2a import Peer, TaskStorage
+from .agents.collaboration import Review, review_app, skill
+from .agents.models import (
+    Embedding,
+    Library,
+    assistant,
+    developer_reviewer,
+    product_owner,
+    quality_reviewer,
+    tool_server,
+)
 from .database import Database
 from .delivery.coordination import Coordination
-from .delivery.domain import State
+from .delivery.domain import Specification, State
 from .delivery.github import GitHub
 from .delivery.runs import Development
 from .delivery.storage import ConcurrentUpdate, Ledger
 from .gateway import Gateway, Outbox
-from .knowledge.embeddings import EmbeddingWorker, load_model
+from .knowledge.embeddings import Embeddings, index
 from .knowledge.storage import Document, Fragment, Knowledge
 from .settings import AppSettings, load_settings
 
@@ -68,46 +76,59 @@ def create_app(settings: AppSettings, path: str) -> FastAPI:
     delegation_client = httpx.AsyncClient(timeout=settings.gateway.timeout)
     telemetry.instrument(client, tracer)
     telemetry.instrument(delegation_client, tracer)
+    review_client = httpx.AsyncClient(timeout=settings.gateway.timeout)
+    telemetry.instrument(review_client, tracer)
     gateway = Gateway(settings.gateway, client)
     github = GitHub(client, settings.github)
     ledger = Ledger(database)
     development = Development(ledger, github, gateway)
     knowledge = Knowledge(database, gateway, settings.knowledge)
-    library = Library(knowledge, gateway)
+    inference = Embeddings(gateway, settings.models.embedding_name)
+    library = Library(knowledge, inference)
     outbox = Outbox(database, gateway, settings.delivery)
     delegation_url = f"{settings.gateway.base_url}/function/penguin-po/a2a"
-    coordination = Coordination(
-        github, ledger, A2ASpecifier(delegation_url, delegation_client), library, settings.delivery,
-    )
+    review_url = f"{settings.gateway.base_url}/function/penguin-dev/a2a"
+    owner = Peer(delegation_url, delegation_client, "specification", Specification)
+    reviewer = Peer(review_url, review_client, "review", Review)
+    coordination = Coordination(github, ledger, owner, reviewer, library, settings.delivery)
     mcp = tool_server(library, github, gateway).http_app(path="/mcp", stateless_http=True) if (
         settings.role == "api"
     ) else None
-    a2a = agent_to_a2a(
-        product_owner(settings, model_client, tracer),
-        storage=TaskStorage(database), url=delegation_url + "/",
-        name="Penguin PO", description="Prepare a structured specification for human review",
-        skills=[Skill(id="specification", name="Specification",
-                      description="Specify a calculator feature", tags=["workshop"],
-                      input_modes=["text/plain"], output_modes=["application/json"])],
-    ) if settings.role == "po" else None
-    embedder: EmbeddingWorker | None = None
+    a2a = None
+    if settings.role == "po":
+        a2a = agent_to_a2a(
+            product_owner(settings, model_client, tracer),
+            storage=TaskStorage(database), url=delegation_url + "/",
+            name="Penguin PO", description="Prepare and refine a specification for human review",
+            skills=[skill("specification", "Specify a calculator feature and answer developer questions")],
+        )
+    elif settings.role == "reviewer":
+        a2a = review_app(
+            review_url, TaskStorage(database, "review"), owner,
+            developer_reviewer(settings, model_client, tracer),
+        )
+    elif settings.role == "qa":
+        a2a = agent_to_a2a(
+            quality_reviewer(settings, model_client, tracer),
+            storage=TaskStorage(database, "repair"),
+            url=f"{settings.gateway.base_url}/function/penguin-qa/a2a/",
+            name="Penguin QA", description="Request a correction after a failed verification",
+            skills=[skill("repair", "Diagnose a failed candidate against approved examples")],
+        )
 
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncGenerator[None]:
-        nonlocal embedder
         async with AsyncExitStack() as stack:
             stack.callback(tracer.shutdown)
             await stack.enter_async_context(client)
             await stack.enter_async_context(model_client)
             await stack.enter_async_context(delegation_client)
+            await stack.enter_async_context(review_client)
             await database.pool.open(wait=True)
             stack.push_async_callback(database.pool.close)
             if settings.role == "api":
                 root = Path(__file__).resolve().parents[2]
                 await database.migrate(root / "migrations")
-            if settings.role == "embedding":
-                with tracer.get_tracer(__name__).start_as_current_span("embedding cold start"):
-                    embedder = EmbeddingWorker(database, load_model(settings.models))
             if mcp is not None:
                 await stack.enter_async_context(mcp.router.lifespan_context(mcp))
             if a2a is not None:
@@ -253,7 +274,7 @@ def create_app(settings: AppSettings, path: str) -> FastAPI:
             field, items = await github.board()
             item = next((entry for entry in items if entry.id == item_id), None)
             card = await ledger.get(item_id)
-            if (not item or not card or item.status != State.TO_REVIEW
+            if (not item or not card or item.status != State.TO_REVIEW or card.state != State.TO_REVIEW
                     or not card.spec or not card.spec.ready()):
                 raise HTTPException(409, "This specification cannot be approved")
             if not await github.specification_matches(item.content, card.spec):
@@ -324,13 +345,11 @@ def create_app(settings: AppSettings, path: str) -> FastAPI:
     elif settings.role == "embedding":
         @app.post("/embed")
         async def embed(query: Search) -> Embedding:
-            assert embedder is not None
-            return Embedding(vector=(await embedder.embed([query.text]))[0])
+            return Embedding(vector=(await inference.embed([query.text]))[0])
 
         @app.post("/index")
-        async def index(job: EmbeddingJob) -> dict[str, int]:
-            assert embedder is not None
-            return {"indexed": await embedder.index(job.digests)}
+        async def index_batch(job: EmbeddingJob) -> dict[str, int]:
+            return {"indexed": await index(database, inference, job.digests)}
 
     elif settings.role == "assistant":
         agent = assistant(settings, model_client, tracer)
@@ -377,8 +396,7 @@ def create_app(settings: AppSettings, path: str) -> FastAPI:
 
             return StreamingResponse(record(), media_type="text/event-stream")
 
-    elif settings.role == "po":
-        assert a2a is not None
+    if a2a is not None:
 
         @app.middleware("http")
         async def a2a_transport(request: Request, call_next: RequestResponseEndpoint) -> Response:
@@ -402,7 +420,7 @@ def create_app(settings: AppSettings, path: str) -> FastAPI:
 
         app.mount("/a2a", a2a)
 
-    elif settings.role == "manager":
+    if settings.role == "manager":
         @app.post("/tick")
         async def tick(background: BackgroundTasks) -> dict[str, int]:
             jobs = await outbox.dispatch()

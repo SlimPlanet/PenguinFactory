@@ -80,7 +80,15 @@ export interface Task {
   readonly id: string;
   readonly context_id: string;
   readonly status: { readonly state: string; readonly timestamp?: string };
-  readonly artifacts?: unknown[];
+  readonly metadata?: { skill?: string };
+  readonly history?: { metadata?: { sender?: string } }[];
+  readonly artifacts?: { parts: { data?: { result?: {
+    question?: string;
+    correction?: string;
+    functional_need?: string;
+    acceptance?: string[];
+    questions?: string[];
+  } } }[] }[];
 }
 
 export const stages = [

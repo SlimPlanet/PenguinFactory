@@ -18,6 +18,10 @@ curl -fsS "$BASE/job/penguin-developer" | jq '.[] | {Name,Id,Status}'
 curl -fsS "$BASE/function/api/api/board" | jq '.[] | {issue:.content.number,runs}'
 ```
 
+## Inspect a repair
+
+The `penguin-dev` function reviews the brief before approval. The `penguin-developer` Job writes code after approval. If the first generation or check fails, look for **QA → Developer** in **Chat → A2A tasks**. The SDK receives the QA suggestion and the local diagnostic. The verifier reruns the same approved examples. A second failure stops publication. Monitoring CI after a PR opens remains a separate step.
+
 ## Recovery exercise
 Before publication, click **Arrêter** in the Factory. The attempt becomes **stopped** and the card moves to **Failed**. Click **Relancer** to start a fresh attempt on the same issue. Compare their IDs. The cancelled output cannot be published.
 

@@ -31,6 +31,25 @@ With GitHub configured, each approved calculator card gets its own SlimFaas Job.
 In Compose and Kind, keep the launcher open for the local WebSocket verifier.
 Read [the upgrade instructions](docs/upgrade.md) before reusing a previous deployment.
 
+## Try the A2A conversation without GitHub
+
+Keep the launcher running. From the repository root in a second terminal, set
+`BASE` to the dashboard URL for your mode, then run the exercise.
+
+```sh
+export BASE=http://127.0.0.1:8420
+PYTHONPATH=src uv run --locked python scripts/verify-collaboration.py --gateway "$BASE"
+```
+
+Open **Chat → A2A tasks**. Match the conversation ID to the terminal output.
+Read the PO draft, the developer's question and the revised acceptance criteria.
+The final exchange sends a simulated decimal formatting failure to the real QA
+agent. The exercise writes local A2A tasks only. It creates no issue, Job or PR.
+
+The `minilm` and `llm` functions serve MiniLM via FastEmbed and Qwen3-4B via
+llama.cpp independently. The `embedding` queue worker persists the vectors.
+See [model boundaries and agent roles](docs/architecture.md).
+
 ## Verify the build
 
 ```sh

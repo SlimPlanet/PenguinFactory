@@ -105,6 +105,39 @@ uv run --locked python scripts/qualify-idle.py \
   --output .local/evidence/idle.json
 ```
 
+## A2A and inference exercise
+
+Start the workshop and set `BASE` to its gateway. From the repository root,
+run the following check independently of GitHub credentials.
+
+```sh
+PYTHONPATH=src uv run --locked python scripts/verify-collaboration.py --gateway "$BASE"
+```
+
+The check discovers the three agent cards, requests a draft, asks the developer
+to review it and retrieves the PO revision. Check the shared context ID and
+distinct task IDs. A simulated HTTP mismatch exercises the QA agent. The
+deployment workflow records the output in `.local/evidence/collaboration.log`.
+
+On 15 December 2026 the native SlimFaas 0.91.0 run on macOS ARM64 exercised
+the local Qwen3-4B model, FastA2A and PostgreSQL. With a local board replacing
+GitHub writes, the French exercise produced a developer question about a
+20-place decimal sum. The PO added a fifth example. Generated questions and
+examples vary. Review every proposed result, even if the agent marks a question
+as answered.
+
+A separate native Job used a test approval and a public starter checkout.
+One run exhausted the repair budget on an HTTP error. In another run, a
+Pyright failure triggered a QA exchange and the second candidate passed
+Ruff, four isolated HTTP checks and Pyright. Neither run published a PR.
+The QA diagnosis can be inaccurate, so the verifier reruns the original cases.
+
+The MiniLM image returned two 384-dimensional vectors with networking
+disabled and a 1 GiB memory limit. The native browser check woke MiniLM
+while the indexing worker stayed at zero, then verified the worker route
+and both replicas returning to zero. The earlier indexing measurements
+predate this split.
+
 ## Previous calculator qualification
 
 The published calculator is the starting shell. In a separate local checkout,

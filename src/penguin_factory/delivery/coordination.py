@@ -1,25 +1,45 @@
-from typing import Protocol
+import httpx
 
-from ..agents.a2a import A2ASpecifier
+from ..agents.a2a import Peer
+from ..agents.collaboration import Review
 from ..agents.models import Library
 from ..settings import DeliverySettings
-from .domain import State, verdict
+from .domain import Specification, State, verdict
 from .github import GitHub, ProjectCard, ProjectField
 from .storage import Card, Ledger
 
 
-class Builder(Protocol):
-    async def build(self, card: Card, issue: ProjectCard, field: ProjectField) -> None: ...
+def reconcile_specification(draft: Specification, revision: Specification) -> Specification:
+    """The PO revises open questions. Earlier examples still bind the proposal."""
+    questions = list(dict.fromkeys(revision.questions))
+    examples = {(case.operation, case.left, case.right): case for case in draft.calculator_examples}
+    for case in revision.calculator_examples:
+        key = case.operation, case.left, case.right
+        if key in examples and examples[key] != case:
+            questions.append(f"Confirmer le résultat de {case.operation}({case.left}, {case.right}).")
+        else:
+            examples[key] = case
+    if len(examples) > 12:
+        questions.append("Sélectionner au plus douze cas d’acceptation.")
+    if not examples:
+        questions.append("Quels exemples HTTP permettront de vérifier cette opération ?")
+    return revision.model_copy(update={
+        "calculator_examples": list(examples.values())[:12],
+        "questions": questions,
+        "acceptance": list(dict.fromkeys([*draft.acceptance, *revision.acceptance])),
+        "references": list(dict.fromkeys([*draft.references, *revision.references])),
+    })
 
 
 class Coordination:
     def __init__(
-        self, github: GitHub, ledger: Ledger, specifier: A2ASpecifier,
+        self, github: GitHub, ledger: Ledger, specifier: Peer[Specification], reviewer: Peer[Review],
         library: Library, settings: DeliverySettings,
     ):
         self.github = github
         self.ledger = ledger
         self.specifier = specifier
+        self.reviewer = reviewer
         self.library = library
         self.settings = settings
 
@@ -40,8 +60,6 @@ class Coordination:
         card = await self.ledger.register(remote)
         if card.state == State.BLOCKED and remote.status == State.BACKLOG:
             card = await self.ledger.transition(card, State.BACKLOG)
-            async with self.ledger.db.connection() as conn:
-                await conn.execute("UPDATE cards SET a2a_task_id = NULL WHERE item_id = %s", (remote.id,))
         if card.state == State.BACKLOG and remote.status == State.BACKLOG:
             card = await self.ledger.transition(card, State.SPECIFICATION)
         if card.state in {State.TO_REVIEW, State.BLOCKED, State.FAILED}:
@@ -54,45 +72,72 @@ class Coordination:
             return False
         if remote.status == State.BACKLOG:
             await self.github.move(field, remote.id, State.SPECIFICATION)
-        async with self.ledger.db.connection() as conn:
-            row = await (await conn.execute(
-                "SELECT a2a_task_id FROM cards WHERE item_id = %s", (remote.id,)
-            )).fetchone()
-        assert row
-        task_id: str | None = row["a2a_task_id"]
-        if task_id is None:
-            evidence = await self.library.search(f"{remote.content.title} {remote.content.brief}"[:1000])
-            context = "\n".join(
-                f"{item.name} v{item.version} fragment {item.position}: {item.content}"
-                for item in evidence
-            )
-            task_id = await self.specifier.submit(
-                f"Feature: {remote.content.title}\nBrief: {remote.content.brief}\nProject rules:\n{context}"
-            )
-            async with self.ledger.db.connection() as conn:
-                await conn.execute("UPDATE cards SET a2a_task_id = %s WHERE item_id = %s",
-                                   (task_id, remote.id))
-            await self.ledger.report(card, f"Le PO a soumis la tâche A2A avec {len(evidence)} sources.")
-            return True
+
+        async def remember(receipt: str) -> None:
+            await self.ledger.record_delegation(card, receipt)
+
+        task_id = card.a2a_task_id
         try:
-            proposal = await self.specifier.result(task_id)
+            if task_id is None:
+                evidence = await self.library.search(f"{remote.content.title} {remote.content.brief}"[:1000])
+                context = "\n".join(
+                    f"{item.name} v{item.version} fragment {item.position}: {item.content}"
+                    for item in evidence
+                )
+                await self.specifier.submit(
+                    f"Feature: {remote.content.title}\nBrief: {remote.content.brief}\n"
+                    f"Project rules:\n{context}", sender="manager", on_receipt=remember,
+                )
+                await self.ledger.report(card, f"A2A · Manager → PO · Brouillon, {len(evidence)} sources.")
+                return True
+            initial = await self.specifier.result(task_id)
+            if initial is None:
+                return False
+            conversation, draft = initial
+            review_id = card.review_task_id
+            if not review_id:
+                review_id = await self.reviewer.submit(
+                    task_id, sender="manager", context=conversation, on_receipt=remember,
+                )
+                await self.ledger.report(
+                    card, f"A2A · Manager → Développeur · Relecture de la proposition ({review_id}).",
+                )
+            review = await self.reviewer.result(review_id)
+            if review is None:
+                return False
+            context_id, exchange = review
+            if context_id != conversation or str(exchange.draft_id) != task_id:
+                raise ValueError("Mismatched A2A review")
+            answer = await self.specifier.result(str(exchange.revision_id))
+            if answer is None:
+                return False
+            if answer[0] != conversation or str(exchange.revision_id) == task_id:
+                raise ValueError("Mismatched A2A revision")
+            proposal = reconcile_specification(draft, answer[1])
+            await self.ledger.report(card, f"A2A · Développeur → PO · {exchange.question}")
+        except httpx.HTTPError:
+            # A temporary transport failure must not discard a previously received task ID.
+            return False
         except (RuntimeError, ValueError):
             failed = await self.ledger.transition(
-                card, State.FAILED, detail="La tâche A2A n’a pas rendu de spécification exploitable.",
+                card, State.BLOCKED, detail="Échange A2A incomplet. Replacer la carte dans Backlog.",
             )
             await self.github.move(field, failed.item_id, failed.state)
             return True
-        if proposal is None:
-            return False
         state = State.TO_REVIEW if proposal.ready() else State.BLOCKED
-        summary = (f"Le PO a préparé {len(proposal.calculator_examples)} cas d’acceptation "
-                   f"et cité {len(proposal.references)} référence(s).")
+        summary = (
+            f"A2A · PO → Manager · Spécification révisée avec {len(proposal.calculator_examples)} "
+            f"cas d’acceptation et {len(proposal.references)} référence(s)."
+        )
         if state == State.TO_REVIEW:
             summary += " La spécification attend une validation humaine."
         elif proposal.questions:
             summary += f" {len(proposal.questions)} question(s) attendent une réponse."
         else:
             summary += " Des critères de préparation restent à compléter."
+        resolved = [question for question in draft.questions if question not in proposal.questions]
+        if resolved:
+            summary += " Vérifiez les réponses du PO aux questions initiales. " + " ".join(resolved)
         updated = await self.ledger.transition(card, state, spec=proposal, detail=summary)
         await self._write_spec(updated, remote)
         await self.github.move(field, remote.id, state)
